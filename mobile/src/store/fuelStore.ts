@@ -1,0 +1,158 @@
+import { create } from "zustand";
+import { dashboardApi, fuelApi, reportsApi } from "@/services/api";
+import {
+  deletePendingEntry,
+  getPendingEntries,
+  markPendingEntryFailed,
+  savePendingEntry,
+  type LocalPendingEntry,
+} from "@/services/sqlite";
+import type { DashboardData, FuelEntry, FuelEntryCreatePayload, ReportSummary } from "@/types";
+
+interface FuelState {
+  entries: FuelEntry[];
+  pendingEntries: LocalPendingEntry[];
+  dashboard: DashboardData | null;
+  report: ReportSummary | null;
+  isLoading: boolean;
+  isSyncing: boolean;
+  error: string | null;
+  fetchEntries: (params?: { vehicle_id?: string; sort?: "newest" | "oldest" }) => Promise<void>;
+  fetchPending: () => Promise<void>;
+  fetchDashboard: (params?: { vehicle_id?: string }) => Promise<void>;
+  fetchReport: (params?: { year?: number; vehicle_id?: string }) => Promise<void>;
+  createEntry: (payload: FuelEntryCreatePayload) => Promise<{ savedOffline: boolean; ok: boolean }>;
+  deleteEntry: (id: string) => Promise<boolean>;
+  syncPendingEntries: () => Promise<number>;
+}
+
+function generateClientId(): string {
+  return `local_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export const useFuelStore = create<FuelState>((set, get) => ({
+  entries: [],
+  pendingEntries: [],
+  dashboard: null,
+  report: null,
+  isLoading: false,
+  isSyncing: false,
+  error: null,
+
+  fetchEntries: async (params) => {
+    set({ isLoading: true, error: null });
+    try {
+      const res = await fuelApi.list({ ...params, page: 1, page_size: 50 });
+      set({ entries: res.items, isLoading: false });
+    } catch (err: any) {
+      set({ error: err?.response?.data?.detail || "Could not load fuel history.", isLoading: false });
+    }
+  },
+
+  fetchPending: async () => {
+    try {
+      const pending = await getPendingEntries();
+      set({ pendingEntries: pending });
+    } catch {
+      // Ignore SQLite init error on unsupported web runtime
+    }
+  },
+
+  fetchDashboard: async (params) => {
+    set({ isLoading: true, error: null });
+    try {
+      const dashboard = await dashboardApi.get(params);
+      set({ dashboard, isLoading: false });
+    } catch (err: any) {
+      set({ error: err?.response?.data?.detail || "Could not load dashboard.", isLoading: false });
+    }
+  },
+
+  fetchReport: async (params) => {
+    set({ isLoading: true, error: null });
+    try {
+      const report = await reportsApi.summary(params);
+      set({ report, isLoading: false });
+    } catch (err: any) {
+      set({ error: err?.response?.data?.detail || "Could not load reports.", isLoading: false });
+    }
+  },
+
+  createEntry: async (payload) => {
+    const clientId = payload.client_id || generateClientId();
+    const enrichedPayload: FuelEntryCreatePayload = { ...payload, client_id: clientId };
+
+    try {
+      await fuelApi.create(enrichedPayload);
+      return { ok: true, savedOffline: false };
+    } catch (err: any) {
+      // Save locally in SQLite if network is unavailable
+      if (!err?.response) {
+        const localEntry: LocalPendingEntry = {
+          ...enrichedPayload,
+          client_id: clientId,
+          sync_status: "pending",
+          created_at: new Date().toISOString(),
+        };
+        await savePendingEntry(localEntry);
+        await get().fetchPending();
+        return { ok: true, savedOffline: true };
+      }
+      set({ error: err?.response?.data?.detail || "Failed to save fuel entry." });
+      return { ok: false, savedOffline: false };
+    }
+  },
+
+  deleteEntry: async (id) => {
+    try {
+      await fuelApi.remove(id);
+      await get().fetchEntries();
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
+  syncPendingEntries: async () => {
+    const pending = await getPendingEntries();
+    if (pending.length === 0) return 0;
+
+    set({ isSyncing: true });
+    let syncedCount = 0;
+    try {
+      const res = await fuelApi.sync(
+        pending.map((p) => ({
+          vehicle_id: p.vehicle_id,
+          client_id: p.client_id,
+          refuel_date: p.refuel_date,
+          odometer_km: p.odometer_km,
+          fuel_quantity: p.fuel_quantity,
+          total_amount: p.total_amount,
+          price_per_litre: p.price_per_litre,
+          is_full_tank: p.is_full_tank,
+          station_name: p.station_name,
+          notes: p.notes,
+          ocr_used: p.ocr_used,
+        }))
+      );
+
+      for (const item of res.synced) {
+        if (item.client_id) {
+          await deletePendingEntry(item.client_id);
+          syncedCount += 1;
+        }
+      }
+      for (const errMsg of res.errors) {
+        const clientId = errMsg.split(":")[0];
+        if (clientId && clientId !== "unknown") {
+          await markPendingEntryFailed(clientId);
+        }
+      }
+      await get().fetchPending();
+    } finally {
+      set({ isSyncing: false });
+    }
+    return syncedCount;
+  },
+}));
+

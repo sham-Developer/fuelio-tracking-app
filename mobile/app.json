@@ -1,0 +1,40 @@
+{
+  "expo": {
+    "name": "Fuelio",
+    "slug": "fuelio",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "fuelio",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": false,
+    "android": {
+      "package": "com.fuelio.app",
+      "minSdkVersion": 28,
+      "permissions": [
+        "android.permission.CAMERA"
+      ]
+    },
+    "ios": {
+      "bundleIdentifier": "com.fuelio.app",
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSCameraUsageDescription": "Fuelio uses the camera to scan your vehicle odometer reading locally on your device."
+      }
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-sqlite",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Fuelio to access your camera to scan odometer readings."
+        }
+      ],
+      "expo-asset"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

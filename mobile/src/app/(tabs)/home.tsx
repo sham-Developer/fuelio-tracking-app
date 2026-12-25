@@ -1,0 +1,252 @@
+import React, { useCallback, useEffect } from "react";
+import {
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { router } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+import { MiniBarChart } from "@/components/MiniBarChart";
+import { RevealView } from "@/components/RevealView";
+import { StatCard } from "@/components/StatCard";
+import { EmptyState } from "@/components/EmptyState";
+import { useAuthStore } from "@/store/authStore";
+import { useFuelStore } from "@/store/fuelStore";
+import { useVehicleStore } from "@/store/vehicleStore";
+import { useTheme } from "@/theme";
+
+export default function HomeScreen() {
+  const { colors } = useTheme();
+  const user = useAuthStore((s) => s.user);
+  const { dashboard, pendingEntries, isLoading, isSyncing, fetchDashboard, fetchPending, syncPendingEntries } =
+    useFuelStore();
+  const { vehicles, selectedVehicleId, fetchVehicles, selectVehicle } = useVehicleStore();
+
+  const currencySymbol = user?.currency === "USD" ? "$" : "₹";
+
+  const loadAll = useCallback(async () => {
+    await Promise.all([
+      fetchVehicles(),
+      fetchPending(),
+      fetchDashboard(selectedVehicleId ? { vehicle_id: selectedVehicleId } : undefined),
+    ]);
+  }, [fetchVehicles, fetchPending, fetchDashboard, selectedVehicleId]);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  const handleSync = async () => {
+    await syncPendingEntries();
+    await loadAll();
+  };
+
+  return (
+    <View style={[styles.root, { backgroundColor: colors.background }]}>
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        refreshControl={<RefreshControl refreshing={isLoading} onRefresh={loadAll} />}
+      >
+        <Text style={[styles.greeting, { color: colors.textSecondary }]}>
+          Hello, {user?.name || "Driver"}
+        </Text>
+        <Text style={[styles.heading, { color: colors.text }]}>Fuel Overview</Text>
+
+        {pendingEntries.length > 0 ? (
+          <Pressable
+            onPress={handleSync}
+            style={[
+              styles.syncBanner,
+              { backgroundColor: colors.surface, borderColor: colors.warning },
+            ]}
+          >
+            <Ionicons name="cloud-upload-outline" size={18} color={colors.warning} />
+            <Text style={{ color: colors.text, flex: 1, fontSize: 13 }}>
+              {pendingEntries.length} offline entr{pendingEntries.length === 1 ? "y" : "ies"} waiting to sync
+            </Text>
+            <Text style={{ color: colors.primary, fontWeight: "700", fontSize: 13 }}>
+              {isSyncing ? "Syncing..." : "Sync now"}
+            </Text>
+          </Pressable>
+        ) : null}
+
+        {vehicles.length > 0 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterRow}>
+            <Pressable
+              onPress={() => selectVehicle(null)}
+              style={[
+                styles.chip,
+                {
+                  backgroundColor: !selectedVehicleId ? colors.primary : colors.surface,
+                  borderColor: !selectedVehicleId ? colors.primary : colors.border,
+                },
+              ]}
+            >
+              <Text
+                style={{
+                  color: !selectedVehicleId ? colors.primaryText : colors.text,
+                  fontSize: 13,
+                  fontWeight: "600",
+                }}
+              >
+                All Vehicles
+              </Text>
+            </Pressable>
+            {vehicles.map((v) => {
+              const active = selectedVehicleId === v.id;
+              return (
+                <Pressable
+                  key={v.id}
+                  onPress={() => selectVehicle(v.id)}
+                  style={[
+                    styles.chip,
+                    {
+                      backgroundColor: active ? colors.primary : colors.surface,
+                      borderColor: active ? colors.primary : colors.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={{
+                      color: active ? colors.primaryText : colors.text,
+                      fontSize: 13,
+                      fontWeight: "600",
+                    }}
+                  >
+                    {v.name}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        ) : null}
+
+        <RevealView delay={60}>
+          <View style={styles.grid}>
+            <StatCard
+              icon="wallet-outline"
+              label="Spent this month"
+              value={`${currencySymbol}${(dashboard?.current_month_expense ?? 0).toFixed(0)}`}
+            />
+            <StatCard
+              icon="water-outline"
+              label="Fuel purchased"
+              value={`${(dashboard?.total_fuel ?? 0).toFixed(1)} L`}
+            />
+            <StatCard
+              icon="speedometer-outline"
+              label="Avg mileage"
+              value={dashboard?.average_mileage ? `${dashboard.average_mileage} km/L` : "—"}
+            />
+            <StatCard
+              icon="navigate-outline"
+              label="Distance"
+              value={`${(dashboard?.distance_travelled_km ?? 0).toFixed(0)} km`}
+              subtitle={`${dashboard?.entry_count ?? 0} entries`}
+            />
+          </View>
+        </RevealView>
+
+        <RevealView delay={140}>
+          <MiniBarChart
+            title="Monthly Expense Trend"
+            valuePrefix={currencySymbol}
+            data={(dashboard?.monthly_trend ?? []).map((m) => ({
+              label: m.label,
+              value: m.expense,
+            }))}
+          />
+        </RevealView>
+
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>Recent Refuels</Text>
+        {(dashboard?.recent_entries ?? []).length === 0 ? (
+          <EmptyState
+            icon="water-outline"
+            title="No fuel entries yet"
+            message="Tap the + button below to log your first refuel and scan your odometer."
+          />
+        ) : (
+          (dashboard?.recent_entries ?? []).map((entry) => (
+            <View
+              key={entry.id}
+              style={[
+                styles.entryRow,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.entryTitle, { color: colors.text }]}>
+                  {entry.vehicle_name || "Vehicle"} · {entry.fuel_quantity} L
+                </Text>
+                <Text style={[styles.entrySub, { color: colors.textSecondary }]}>
+                  {new Date(entry.refuel_date).toLocaleDateString()} · {entry.odometer_km} km
+                  {entry.mileage ? ` · ${entry.mileage} ${entry.mileage_unit}` : ""}
+                </Text>
+              </View>
+              <Text style={[styles.entryAmount, { color: colors.text }]}>
+                {currencySymbol}
+                {entry.total_amount.toFixed(0)}
+              </Text>
+            </View>
+          ))
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  scroll: { padding: 16, paddingBottom: 96 },
+  greeting: { fontSize: 13, fontWeight: "600" },
+  heading: { fontSize: 24, fontWeight: "800", marginBottom: 14 },
+  syncBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 12,
+  },
+  filterRow: { marginBottom: 14 },
+  chip: {
+    borderWidth: 1,
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    marginRight: 8,
+  },
+  grid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+  },
+  sectionTitle: { fontSize: 16, fontWeight: "700", marginTop: 20, marginBottom: 10 },
+  entryRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 8,
+  },
+  entryTitle: { fontSize: 14, fontWeight: "700" },
+  entrySub: { fontSize: 12, marginTop: 3 },
+  entryAmount: { fontSize: 15, fontWeight: "800" },
+  fab: {
+    position: "absolute",
+    right: 20,
+    bottom: 20,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: "center",
+    justifyContent: "center",
+    elevation: 4,
+  },
+});
+
