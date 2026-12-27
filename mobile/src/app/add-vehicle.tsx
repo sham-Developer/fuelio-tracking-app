@@ -12,9 +12,10 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useVehicleStore } from "@/store/vehicleStore";
+import { vehiclesApi } from "@/services/api";
 import { useTheme } from "@/theme";
 import type { FuelType, VehicleType } from "@/types";
 
@@ -23,7 +24,8 @@ const FUEL_TYPES: FuelType[] = ["Petrol", "Diesel", "CNG", "Electric"];
 
 export default function AddVehicleScreen() {
   const { colors } = useTheme();
-  const { addVehicle, isLoading } = useVehicleStore();
+  const { editId } = useLocalSearchParams<{ editId?: string }>();
+  const { vehicles, addVehicle, fetchVehicles, isLoading } = useVehicleStore();
 
   const [name, setName] = useState("");
   const [registrationNumber, setRegistrationNumber] = useState("");
@@ -33,6 +35,21 @@ export default function AddVehicleScreen() {
   const [vehicleType, setVehicleType] = useState<VehicleType>("Bike");
   const [fuelType, setFuelType] = useState<FuelType>("Petrol");
   const [isDefault, setIsDefault] = useState(false);
+
+  useEffect(() => {
+    if (!editId) return;
+    const v = vehicles.find((item) => item.id === editId);
+    if (v) {
+      setName(v.name);
+      setRegistrationNumber(v.registration_number);
+      setBrand(v.brand);
+      setModel(v.model);
+      setOdometer(String(v.current_odometer_km));
+      setVehicleType(v.vehicle_type);
+      setFuelType(v.fuel_type);
+      setIsDefault(v.is_default);
+    }
+  }, [editId, vehicles]);
 
   const slideY = useRef(new Animated.Value(600)).current;
 
@@ -63,7 +80,7 @@ export default function AddVehicleScreen() {
       return;
     }
 
-    const ok = await addVehicle({
+    const payload = {
       name: name.trim(),
       registration_number: registrationNumber.trim().toUpperCase(),
       brand: brand.trim(),
@@ -72,7 +89,20 @@ export default function AddVehicleScreen() {
       fuel_type: fuelType,
       current_odometer_km: odoVal,
       is_default: isDefault,
-    });
+    };
+
+    let ok = false;
+    if (editId) {
+      try {
+        await vehiclesApi.update(editId, payload);
+        await fetchVehicles();
+        ok = true;
+      } catch {
+        ok = false;
+      }
+    } else {
+      ok = await addVehicle(payload);
+    }
 
     if (ok) {
       router.back();
@@ -103,7 +133,9 @@ export default function AddVehicleScreen() {
         >
           <View style={styles.headerRow}>
             <View style={{ flex: 1 }}>
-              <Text style={[styles.title, { color: colors.text }]}>Add vehicle</Text>
+              <Text style={[styles.title, { color: colors.text }]}>
+                {editId ? "Edit vehicle" : "Add vehicle"}
+              </Text>
               <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
                 Enter your vehicle details to start tracking fuel.
               </Text>

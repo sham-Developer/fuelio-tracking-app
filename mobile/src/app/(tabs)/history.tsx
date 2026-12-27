@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -27,7 +27,7 @@ const PAGE_SIZE = 15;
 export default function HistoryScreen() {
   const { colors } = useTheme();
   const user = useAuthStore((s) => s.user);
-  const { entries, isLoading, fetchEntries, deleteEntry, fetchDashboard, fetchReport } = useFuelStore();
+  const { entries, totalEntries, isLoading, fetchEntries, deleteEntry, fetchDashboard, fetchReport } = useFuelStore();
   const [sort, setSort] = useState<"newest" | "oldest">("newest");
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
@@ -39,6 +39,11 @@ export default function HistoryScreen() {
   }>({ visible: false, mode: "single" });
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<{
+    ids: string[];
+    secondsLeft: number;
+  } | null>(null);
+  const deleteTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const currencySymbol = user?.currency === "USD" ? "$" : "₹";
 
@@ -111,18 +116,71 @@ export default function HistoryScreen() {
     setConfirmState({ visible: true, mode: "bulk" });
   };
 
-  const handleConfirmModal = async () => {
-    if (confirmState.mode === "single" && confirmState.targetId) {
-      await performDelete(confirmState.targetId);
-    } else if (confirmState.mode === "bulk") {
+  const clearDeleteTimer = () => {
+    if (deleteTimerRef.current) {
+      clearInterval(deleteTimerRef.current);
+      deleteTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => clearDeleteTimer();
+  }, []);
+
+  const executePendingDelete = async (ids: string[]) => {
+    if (ids.length === 1) {
+      setDeletingId(ids[0]);
+      await deleteEntry(ids[0]);
+      setDeletingId(null);
+    } else if (ids.length > 1) {
       setBulkDeleting(true);
       try {
-        await fuelApi.batchDelete(selectedList);
-        setSelectedIds({});
-        await Promise.all([load(), fetchDashboard(), fetchReport()]);
+        await fuelApi.batchDelete(ids);
+        await load();
+      } catch {
+        if (Platform.OS === "web" && typeof window !== "undefined") {
+          window.alert("Batch delete failed. Make sure the backend is running with the latest code.");
+        } else {
+          Alert.alert("Error", "Batch delete failed. Make sure the backend is running.");
+        }
       } finally {
         setBulkDeleting(false);
       }
+    }
+    await Promise.all([fetchDashboard(), fetchReport()]);
+  };
+
+  const startDeleteCountdown = (ids: string[]) => {
+    clearDeleteTimer();
+    setPendingDelete({ ids, secondsLeft: 5 });
+    deleteTimerRef.current = setInterval(() => {
+      setPendingDelete((prev) => {
+        if (!prev) {
+          clearDeleteTimer();
+          return null;
+        }
+        if (prev.secondsLeft <= 1) {
+          clearDeleteTimer();
+          executePendingDelete(prev.ids);
+          return null;
+        }
+        return { ...prev, secondsLeft: prev.secondsLeft - 1 };
+      });
+    }, 1000);
+  };
+
+  const cancelPendingDelete = () => {
+    clearDeleteTimer();
+    setPendingDelete(null);
+  };
+
+  const handleConfirmModal = () => {
+    if (confirmState.mode === "single" && confirmState.targetId) {
+      startDeleteCountdown([confirmState.targetId]);
+    } else if (confirmState.mode === "bulk" && selectedList.length > 0) {
+      const ids = [...selectedList];
+      setSelectedIds({});
+      startDeleteCountdown(ids);
     }
     setConfirmState({ visible: false, mode: "single" });
   };
@@ -143,12 +201,15 @@ export default function HistoryScreen() {
   };
 
   const sortedEntries = useMemo(() => {
-    return [...entries].sort((a, b) => {
-      const ta = new Date(a.refuel_date).getTime();
-      const tb = new Date(b.refuel_date).getTime();
-      return sort === "newest" ? tb - ta : ta - tb;
-    });
-  }, [entries, sort]);
+    const hiddenSet = new Set(pendingDelete?.ids ?? []);
+    return [...entries]
+      .filter((e) => !hiddenSet.has(e.id))
+      .sort((a, b) => {
+        const ta = new Date(a.refuel_date).getTime();
+        const tb = new Date(b.refuel_date).getTime();
+        return sort === "newest" ? tb - ta : ta - tb;
+      });
+  }, [entries, sort, pendingDelete]);
 
   const onManualRefresh = async () => {
     setRefreshing(true);
@@ -157,16 +218,21 @@ export default function HistoryScreen() {
   };
 
   return (
-    <ScrollView
-      style={[styles.root, { backgroundColor: colors.background }]}
-      contentContainerStyle={styles.scroll}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onManualRefresh} />}
-    >
+    <View style={[styles.root, { backgroundColor: colors.background }]}>
+      <ScrollView
+        style={[styles.root, { backgroundColor: colors.background }]}
+        contentContainerStyle={styles.scroll}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onManualRefresh} />}
+      >
       <View style={styles.toolbar}>
-        <Text style={[styles.count, { color: colors.textSecondary }]}>
-          {sortedEntries.length} records
+        <Text style={[styles.count, { color: colors.textSecondary, marginRight: 8 }]}>
+          {totalEntries || sortedEntries.length} records
         </Text>
-        <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ flexDirection: "row", gap: 8, alignItems: "center" }}
+        >
           {sortedEntries.length > 0 && (
             <>
               <Pressable
@@ -243,7 +309,7 @@ export default function HistoryScreen() {
               {sort === "newest" ? "Newest" : "Oldest"}
             </Text>
           </Pressable>
-        </View>
+        </ScrollView>
       </View>
 
       {isLoading && sortedEntries.length === 0 ? (
@@ -304,12 +370,16 @@ export default function HistoryScreen() {
               </Pressable>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.title, { color: colors.text }]}>
-                  {item.vehicle_name || "Vehicle"} · {item.odometer_km} km
+                  {new Date(item.refuel_date).toLocaleDateString([], {
+                    day: "2-digit",
+                    month: "short",
+                    year: "numeric",
+                  })}{" "}
+                  · {item.fuel_quantity} L
                 </Text>
                 <Text style={[styles.sub, { color: colors.textSecondary }]}>
-                  {new Date(item.refuel_date).toLocaleDateString()} · {item.fuel_quantity} L @{" "}
-                  {currencySymbol}
-                  {item.price_per_litre.toFixed(2)}
+                  {item.odometer_km} km · {currencySymbol}
+                  {item.price_per_litre.toFixed(2)}/L
                 </Text>
                 {item.mileage ? (
                   <Text style={{ color: colors.primary, fontSize: 12, fontWeight: "600", marginTop: 4 }}>
@@ -371,6 +441,7 @@ export default function HistoryScreen() {
           </Text>
         </Pressable>
       )}
+      </ScrollView>
       <ConfirmModal
         visible={confirmState.visible}
         title={confirmState.mode === "bulk" ? "Delete selected" : "Delete entry"}
@@ -383,7 +454,45 @@ export default function HistoryScreen() {
         onConfirm={handleConfirmModal}
         onCancel={() => setConfirmState({ visible: false, mode: "single" })}
       />
-    </ScrollView>
+      {pendingDelete && (
+        <View
+          style={{
+            position: "absolute",
+            left: 16,
+            right: 16,
+            bottom: 16,
+            backgroundColor: "#133A31",
+            borderRadius: 14,
+            paddingHorizontal: 16,
+            paddingVertical: 12,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            zIndex: 50,
+            elevation: 6,
+          }}
+        >
+          <Text style={{ color: "#FFFFFF", fontSize: 13, fontWeight: "600" }}>
+            Deleting {pendingDelete.ids.length}{" "}
+            {pendingDelete.ids.length === 1 ? "record" : "records"} in{" "}
+            {pendingDelete.secondsLeft}s...
+          </Text>
+          <Pressable
+            onPress={cancelPendingDelete}
+            style={{
+              backgroundColor: "#FFFFFF",
+              borderRadius: 8,
+              paddingHorizontal: 12,
+              paddingVertical: 6,
+            }}
+          >
+            <Text style={{ color: "#133A31", fontSize: 13, fontWeight: "700" }}>
+              Cancel
+            </Text>
+          </Pressable>
+        </View>
+      )}
+    </View>
   );
 }
 

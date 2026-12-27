@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Alert,
   Pressable,
@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { ConfirmModal } from "@/components/ConfirmModal";
 import { EmptyState } from "@/components/EmptyState";
 import { useVehicleStore } from "@/store/vehicleStore";
 import { useTheme } from "@/theme";
@@ -20,6 +21,25 @@ export default function VehiclesScreen() {
   const { vehicles, isLoading, fetchVehicles, setDefaultVehicle, deleteVehicle } =
     useVehicleStore();
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
+  const [confirmTarget, setConfirmTarget] = useState<{ id: string; name: string } | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<{
+    id: string;
+    name: string;
+    secondsLeft: number;
+  } | null>(null);
+  const deleteTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const clearDeleteTimer = () => {
+    if (deleteTimerRef.current) {
+      clearInterval(deleteTimerRef.current);
+      deleteTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => clearDeleteTimer();
+  }, []);
 
   const toggleReveal = (id: string) => {
     setRevealedIds((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -30,10 +50,35 @@ export default function VehiclesScreen() {
   }, [fetchVehicles]);
 
   const confirmDelete = (id: string, name: string) => {
-    Alert.alert("Delete vehicle", `Delete "${name}" and all its fuel entries?`, [
-      { text: "Cancel", style: "cancel" },
-      { text: "Delete", style: "destructive", onPress: () => deleteVehicle(id) },
-    ]);
+    setConfirmTarget({ id, name });
+  };
+
+  const handleConfirmDelete = () => {
+    if (!confirmTarget) return;
+    const target = confirmTarget;
+    setConfirmTarget(null);
+    clearDeleteTimer();
+    setPendingDelete({ id: target.id, name: target.name, secondsLeft: 5 });
+    deleteTimerRef.current = setInterval(() => {
+      setPendingDelete((prev) => {
+        if (!prev) {
+          clearDeleteTimer();
+          return null;
+        }
+        if (prev.secondsLeft <= 1) {
+          clearDeleteTimer();
+          setDeleting(true);
+          deleteVehicle(prev.id).finally(() => setDeleting(false));
+          return null;
+        }
+        return { ...prev, secondsLeft: prev.secondsLeft - 1 };
+      });
+    }, 1000);
+  };
+
+  const cancelPendingDelete = () => {
+    clearDeleteTimer();
+    setPendingDelete(null);
   };
 
   return (
@@ -85,7 +130,9 @@ export default function VehiclesScreen() {
             message="Add your bike, scooter, or car to start tracking fuel and mileage."
           />
         ) : (
-          vehicles.map((v) => (
+          vehicles
+            .filter((v) => v.id !== pendingDelete?.id)
+            .map((v) => (
             <View
               key={v.id}
               style={[
@@ -140,12 +187,25 @@ export default function VehiclesScreen() {
                 ) : (
                   <View />
                 )}
-                <Pressable onPress={() => confirmDelete(v.id, v.name)} style={styles.actionBtn}>
-                  <Ionicons name="trash-outline" size={16} color={colors.danger} />
-                  <Text style={{ color: colors.danger, fontSize: 13, fontWeight: "600" }}>
-                    Delete
-                  </Text>
-                </Pressable>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
+                  <Pressable
+                    onPress={() =>
+                      router.push({ pathname: "/add-vehicle", params: { editId: v.id } })
+                    }
+                    style={styles.actionBtn}
+                  >
+                    <Ionicons name="create-outline" size={16} color={colors.primary} />
+                    <Text style={{ color: colors.primary, fontSize: 13, fontWeight: "600" }}>
+                      Edit
+                    </Text>
+                  </Pressable>
+                  <Pressable onPress={() => confirmDelete(v.id, v.name)} style={styles.actionBtn}>
+                    <Ionicons name="trash-outline" size={16} color={colors.danger} />
+                    <Text style={{ color: colors.danger, fontSize: 13, fontWeight: "600" }}>
+                      Delete
+                    </Text>
+                  </Pressable>
+                </View>
               </View>
             </View>
           ))
@@ -158,6 +218,51 @@ export default function VehiclesScreen() {
       >
         <Ionicons name="add" size={28} color={colors.primaryText} />
       </Pressable>
+
+      <ConfirmModal
+        visible={!!confirmTarget}
+        title="Delete vehicle"
+        message={`Delete "${confirmTarget?.name ?? ""}" and all its fuel entries?`}
+        loading={deleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setConfirmTarget(null)}
+      />
+      {pendingDelete && (
+        <View
+          style={{
+            position: "absolute",
+            left: 16,
+            right: 16,
+            bottom: 16,
+            backgroundColor: "#133A31",
+            borderRadius: 14,
+            paddingHorizontal: 16,
+            paddingVertical: 12,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            zIndex: 50,
+            elevation: 6,
+          }}
+        >
+          <Text style={{ color: "#FFFFFF", fontSize: 13, fontWeight: "600" }}>
+            Deleting "{pendingDelete.name}" in {pendingDelete.secondsLeft}s...
+          </Text>
+          <Pressable
+            onPress={cancelPendingDelete}
+            style={{
+              backgroundColor: "#FFFFFF",
+              borderRadius: 8,
+              paddingHorizontal: 12,
+              paddingVertical: 6,
+            }}
+          >
+            <Text style={{ color: "#133A31", fontSize: 13, fontWeight: "700" }}>
+              Cancel
+            </Text>
+          </Pressable>
+        </View>
+      )}
     </View>
   );
 }

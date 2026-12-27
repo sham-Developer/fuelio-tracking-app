@@ -11,6 +11,7 @@ import type { DashboardData, FuelEntry, FuelEntryCreatePayload, ReportSummary } 
 
 interface FuelState {
   entries: FuelEntry[];
+  totalEntries: number;
   pendingEntries: LocalPendingEntry[];
   dashboard: DashboardData | null;
   report: ReportSummary | null;
@@ -32,6 +33,7 @@ function generateClientId(): string {
 
 export const useFuelStore = create<FuelState>((set, get) => ({
   entries: [],
+  totalEntries: 0,
   pendingEntries: [],
   dashboard: null,
   report: null,
@@ -42,8 +44,8 @@ export const useFuelStore = create<FuelState>((set, get) => ({
   fetchEntries: async (params) => {
     set({ isLoading: true, error: null });
     try {
-      const res = await fuelApi.list({ ...params, page: 1, page_size: 50 });
-      set({ entries: res.items, isLoading: false });
+      const res = await fuelApi.list({ ...params, page: 1, page_size: 100 });
+      set({ entries: res.items, totalEntries: res.total, isLoading: false });
     } catch (err: any) {
       set({ error: err?.response?.data?.detail || "Could not load fuel history.", isLoading: false });
     }

@@ -1,6 +1,7 @@
 import math
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
@@ -105,6 +106,10 @@ def list_fuel_entries(
 ):
     db = get_database()
     user_id = current_user["_id"]
+    db.fuel_entries.update_many(
+        {"user_id": user_id, "mileage_status": "Pending"},
+        {"$set": {"mileage_status": "not_available"}},
+    )
     query: Dict[str, Any] = {"user_id": user_id}
 
     if vehicle_id:
@@ -186,36 +191,96 @@ def batch_create_fuel_entries(
     payload: SyncFuelEntriesRequest,
     current_user: Dict[str, Any] = Depends(get_current_user),
 ):
-    """Bulk import fuel entries in a single request, skipping duplicates."""
+    """Bulk import fuel entries using a single insert_many for speed."""
+    if not payload.entries:
+        return {"synced": [], "skipped_duplicates": 0, "errors": []}
+
     db = get_database()
     user_id = current_user["_id"]
-    synced: List[Dict[str, Any]] = []
+    vehicle_id = payload.entries[0].vehicle_id
+    vehicle_oid = to_object_id(vehicle_id)
+    vehicle = db.vehicles.find_one({"_id": vehicle_oid, "user_id": user_id})
+    if not vehicle:
+        raise HTTPException(status_code=404, detail="Vehicle not found")
+
+    existing_docs = list(
+        db.fuel_entries.find({"user_id": user_id, "vehicle_id": vehicle_id}).sort(
+            [("refuel_date", -1), ("odometer_km", -1)]
+        )
+    )
+    existing_keys = {
+        (
+            d["refuel_date"].strftime("%Y-%m-%d"),
+            float(d["odometer_km"]),
+            float(d["fuel_quantity"]),
+            float(d["total_amount"]),
+        )
+        for d in existing_docs
+        if d.get("refuel_date")
+    }
+
+    now = datetime.now(timezone.utc)
+    docs_to_insert: List[Dict[str, Any]] = []
     skipped = 0
-    errors: List[str] = []
+    max_odo = float(vehicle.get("current_odometer_km") or 0.0)
 
     for entry in payload.entries:
-        try:
-            day_start = entry.refuel_date.replace(hour=0, minute=0, second=0, microsecond=0)
-            day_end = entry.refuel_date.replace(hour=23, minute=59, second=59, microsecond=999999)
-            dup = db.fuel_entries.find_one(
-                {
-                    "user_id": user_id,
-                    "vehicle_id": entry.vehicle_id,
-                    "odometer_km": entry.odometer_km,
-                    "fuel_quantity": entry.fuel_quantity,
-                    "total_amount": entry.total_amount,
-                    "refuel_date": {"$gte": day_start, "$lte": day_end},
-                }
-            )
-            if dup:
-                skipped += 1
-                continue
-            saved = _create_single_entry(db, user_id, entry)
-            synced.append(saved)
-        except Exception as exc:
-            errors.append(str(exc))
+        key = (
+            entry.refuel_date.strftime("%Y-%m-%d"),
+            float(entry.odometer_km),
+            float(entry.fuel_quantity),
+            float(entry.total_amount or 0.0),
+        )
+        if key in existing_keys:
+            skipped += 1
+            continue
+        existing_keys.add(key)
 
-    return {"synced": synced, "skipped_duplicates": skipped, "errors": errors}
+        ppl = entry.price_per_litre
+        if (ppl is None or ppl <= 0) and entry.total_amount and entry.fuel_quantity > 0:
+            ppl = round(entry.total_amount / entry.fuel_quantity, 2)
+        tot = entry.total_amount
+        if (tot is None or tot <= 0) and ppl and entry.fuel_quantity > 0:
+            tot = round(ppl * entry.fuel_quantity, 2)
+
+        if float(entry.odometer_km) > max_odo:
+            max_odo = float(entry.odometer_km)
+
+        doc: Dict[str, Any] = {
+            "user_id": user_id,
+            "vehicle_id": entry.vehicle_id,
+            "vehicle_name": vehicle.get("name"),
+            "client_id": entry.client_id or str(uuid4()),
+            "refuel_date": entry.refuel_date,
+            "odometer_km": float(entry.odometer_km),
+            "fuel_quantity": float(entry.fuel_quantity),
+            "price_per_litre": float(ppl or 0.0),
+            "total_amount": float(tot or 0.0),
+            "is_full_tank": entry.is_full_tank,
+            "station_name": entry.station_name,
+            "notes": entry.notes,
+            "ocr_used": entry.ocr_used,
+            "mileage": None,
+            "mileage_unit": "km/l",
+            "mileage_status": "not_available",
+            "created_at": now,
+            "updated_at": now,
+        }
+
+        docs_to_insert.append(doc)
+
+    synced: List[Dict[str, Any]] = []
+    if docs_to_insert:
+        res = db.fuel_entries.insert_many(docs_to_insert)
+        for doc, oid in zip(docs_to_insert, res.inserted_ids):
+            doc["_id"] = oid
+            synced.append(serialize_fuel_entry(doc))
+        db.vehicles.update_one(
+            {"_id": vehicle_oid},
+            {"$set": {"current_odometer_km": max_odo, "updated_at": now}},
+        )
+
+    return {"synced": synced, "skipped_duplicates": skipped, "errors": []}
 
 
 @router.post("/batch-delete")
@@ -226,7 +291,7 @@ def batch_delete_fuel_entries(
     """Bulk delete fuel entries by IDs in a single request."""
     db = get_database()
     user_id = current_user["_id"]
-    object_ids = [parse_object_id(eid) for eid in payload.ids if eid]
+    object_ids = [to_object_id(eid) for eid in payload.ids if eid]
     if not object_ids:
         return {"deleted_count": 0}
 

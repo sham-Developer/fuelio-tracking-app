@@ -104,7 +104,11 @@ export default function ImportEntriesScreen() {
       "Import complete",
       `Imported ${successCount} entries${skippedCount > 0 ? `, skipped ${skippedCount} duplicates` : ""}.`
     );
-    router.back();
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/(tabs)/history");
+    }
   };
 
   return (
@@ -184,33 +188,39 @@ export default function ImportEntriesScreen() {
           <Text style={[styles.previewTitle, { color: colors.text }]}>
             Parsed Preview ({parsed.length})
           </Text>
-          {parsed.map((item, idx) => (
-            <View
-              key={`${item.displayDate}-${item.odometer_km}-${idx}`}
-              style={[
-                styles.previewCard,
-                { backgroundColor: colors.surface, borderColor: colors.border },
-              ]}
-            >
-              <View style={styles.previewTop}>
-                <Text style={[styles.previewDate, { color: colors.text }]}>
-                  {item.displayDate}
+          <ScrollView
+            style={{ maxHeight: 220, marginBottom: 12 }}
+            nestedScrollEnabled
+            showsVerticalScrollIndicator
+          >
+            {parsed.map((item, idx) => (
+              <View
+                key={`${item.displayDate}-${item.odometer_km}-${idx}`}
+                style={[
+                  styles.previewCard,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <View style={styles.previewTop}>
+                  <Text style={[styles.previewDate, { color: colors.text }]}>
+                    {item.displayDate}
+                  </Text>
+                  <Text style={[styles.previewAmount, { color: colors.primary }]}>
+                    ₹ {item.total_amount.toFixed(2)}
+                  </Text>
+                </View>
+                <Text style={{ color: colors.textSecondary, fontSize: 12 }}>
+                  Odometer: {item.odometer_km} km • {item.fuel_quantity} L (₹{" "}
+                  {item.price_per_litre}/L)
                 </Text>
-                <Text style={[styles.previewAmount, { color: colors.primary }]}>
-                  ₹ {item.total_amount.toFixed(2)}
-                </Text>
+                {item.notes && (
+                  <Text style={{ color: colors.text, fontSize: 12, marginTop: 4 }}>
+                    Note: {item.notes}
+                  </Text>
+                )}
               </View>
-              <Text style={{ color: colors.textSecondary, fontSize: 12 }}>
-                Odometer: {item.odometer_km} km • {item.fuel_quantity} L (₹{" "}
-                {item.price_per_litre}/L)
-              </Text>
-              {item.notes && (
-                <Text style={{ color: colors.text, fontSize: 12, marginTop: 4 }}>
-                  Note: {item.notes}
-                </Text>
-              )}
-            </View>
-          ))}
+            ))}
+          </ScrollView>
         </FadeInView>
       )}
 

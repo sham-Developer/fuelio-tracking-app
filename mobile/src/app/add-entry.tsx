@@ -32,6 +32,40 @@ function formatDisplayDate(date: Date): string {
   return `${day} ${month}, ${hours}:${mins} ${ampm}`;
 }
 
+function parseDisplayDate(label: string, fallback: Date): string {
+  const trimmed = label.trim();
+  if (!trimmed) return fallback.toISOString();
+
+  const months: Record<string, number> = {
+    jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
+    jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11,
+  };
+
+  // Matches "27 Dec, 6:22 PM" or "27 Dec 2026, 6:22 PM"
+  const m = trimmed.match(
+    /^(\d{1,2})\s+([A-Za-z]{3})(?:\s+(\d{4}))?(?:,?\s+(\d{1,2}):(\d{2})\s*(AM|PM)?)?$/i
+  );
+  if (m) {
+    const day = Number(m[1]);
+    const mon = months[m[2].toLowerCase()];
+    const year = m[3] ? Number(m[3]) : fallback.getFullYear();
+    let hr = m[4] ? Number(m[4]) : 12;
+    const min = m[5] ? Number(m[5]) : 0;
+    const ampm = m[6]?.toUpperCase();
+    if (ampm === "PM" && hr < 12) hr += 12;
+    if (ampm === "AM" && hr === 12) hr = 0;
+    if (mon !== undefined && day >= 1 && day <= 31) {
+      return new Date(year, mon, day, hr, min, 0).toISOString();
+    }
+  }
+
+  const parsed = new Date(trimmed);
+  if (!Number.isNaN(parsed.getTime())) {
+    return parsed.toISOString();
+  }
+  return fallback.toISOString();
+}
+
 export default function AddEntryScreen() {
   const { colors } = useTheme();
   const params = useLocalSearchParams<{
@@ -187,7 +221,7 @@ export default function AddEntryScreen() {
     setSubmitting(true);
     const result = await createEntry({
       vehicle_id: vehicleId,
-      refuel_date: new Date().toISOString(),
+      refuel_date: parseDisplayDate(dateTimeLabel, new Date()),
       odometer_km: odo,
       fuel_quantity: qty,
       total_amount: tot,
