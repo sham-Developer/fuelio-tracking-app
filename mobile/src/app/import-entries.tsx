@@ -15,6 +15,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useFuelStore } from "@/store/fuelStore";
 import { useVehicleStore } from "@/store/vehicleStore";
 import { useTheme } from "@/theme";
+import { fuelApi } from "@/services/api";
 import { parseImportText } from "@/utils/importParser";
 import { FadeInView } from "@/components/FadeInView";
 
@@ -70,45 +71,26 @@ export default function ImportEntriesScreen() {
       (a, b) => new Date(a.refuel_date).getTime() - new Date(b.refuel_date).getTime()
     );
 
-    const existingKeys = new Set(
-      entries
-        .filter((e) => e.vehicle_id === vehicleId)
-        .map((e) => {
-          const d = new Date(e.refuel_date).toISOString().slice(0, 10);
-          return `${d}|${e.odometer_km}|${e.fuel_quantity}|${e.total_amount}`;
-        })
-    );
+    const payloads = chronological.map((item) => ({
+      vehicle_id: vehicleId,
+      refuel_date: item.refuel_date,
+      odometer_km: item.odometer_km,
+      fuel_quantity: item.fuel_quantity,
+      total_amount: item.total_amount,
+      price_per_litre: item.price_per_litre,
+      is_full_tank: true,
+      notes: item.notes,
+      ocr_used: false,
+    }));
 
-    const toInsert = chronological.filter((item) => {
-      const d = new Date(item.refuel_date).toISOString().slice(0, 10);
-      const key = `${d}|${item.odometer_km}|${item.fuel_quantity}|${item.total_amount}`;
-      if (existingKeys.has(key)) {
-        skippedCount += 1;
-        return false;
-      }
-      existingKeys.add(key);
-      return true;
-    });
-
-    const CHUNK_SIZE = 5;
-    for (let i = 0; i < toInsert.length; i += CHUNK_SIZE) {
-      const chunk = toInsert.slice(i, i + CHUNK_SIZE);
-      const results = await Promise.all(
-        chunk.map((item) =>
-          createEntry({
-            vehicle_id: vehicleId,
-            refuel_date: item.refuel_date,
-            odometer_km: item.odometer_km,
-            fuel_quantity: item.fuel_quantity,
-            total_amount: item.total_amount,
-            price_per_litre: item.price_per_litre,
-            is_full_tank: true,
-            notes: item.notes,
-            ocr_used: false,
-          })
-        )
-      );
-      successCount += results.filter((r) => r.ok).length;
+    try {
+      const res = await fuelApi.batchCreate(payloads);
+      successCount = res.synced.length;
+      skippedCount = res.skipped_duplicates;
+    } catch {
+      showAlert("Import failed", "Could not import entries. Check your connection.");
+      setImporting(false);
+      return;
     }
 
     await Promise.all([

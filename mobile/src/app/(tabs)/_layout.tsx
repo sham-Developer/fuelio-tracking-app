@@ -124,6 +124,7 @@ function FloatingTabBar({ state, descriptors, navigation }: any) {
 
 export default function TabsLayout() {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const [drawerVisible, setDrawerVisible] = useState(false);
 
   return (
@@ -134,6 +135,7 @@ export default function TabsLayout() {
           headerStyle: { backgroundColor: colors.background },
           headerTintColor: colors.text,
           headerShadowVisible: false,
+          headerStatusBarHeight: insets.top,
           headerTitle: () => <BrandHeader onPressLogo={() => setDrawerVisible(true)} />,
           headerRight: () => <HeaderAddButton />,
         }}

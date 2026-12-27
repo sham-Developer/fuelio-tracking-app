@@ -76,6 +76,17 @@ export const fuelApi = {
   update: (id: string, payload: Partial<FuelEntryCreatePayload>) =>
     apiClient.put<FuelEntry>(`/fuel-entries/${id}`, payload).then((r) => r.data),
   remove: (id: string) => apiClient.delete(`/fuel-entries/${id}`),
+  batchCreate: (entries: FuelEntryCreatePayload[]) =>
+    apiClient
+      .post<{ synced: FuelEntry[]; skipped_duplicates: number; errors: string[] }>(
+        "/fuel-entries/batch",
+        { entries }
+      )
+      .then((r) => r.data),
+  batchDelete: (ids: string[]) =>
+    apiClient
+      .post<{ deleted_count: number }>("/fuel-entries/batch-delete", { ids })
+      .then((r) => r.data),
   sync: (entries: FuelEntryCreatePayload[]) =>
     apiClient
       .post<{ synced: FuelEntry[]; skipped_duplicates: number; errors: string[] }>(

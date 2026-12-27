@@ -1,6 +1,8 @@
 import React, { useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Image,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,6 +12,8 @@ import {
 } from "react-native";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as ImagePicker from "expo-image-picker";
+import * as MediaLibrary from "expo-media-library";
+import { captureRef } from "react-native-view-shot";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { getOdometerOcrProvider, type OdometerCandidate } from "@/services/ocr";
@@ -19,12 +23,15 @@ export default function ScanOdometerScreen() {
   const { colors } = useTheme();
   const [permission, requestPermission] = useCameraPermissions();
   const cameraRef = useRef<CameraView>(null);
+  const stampRef = useRef<any>(null);
 
   const [isProcessing, setIsProcessing] = useState(false);
   const [candidates, setCandidates] = useState<OdometerCandidate[]>([]);
   const [selectedReading, setSelectedReading] = useState("");
   const [ocrMessage, setOcrMessage] = useState<string | null>(null);
   const [hasCaptured, setHasCaptured] = useState(false);
+  const [stampUri, setStampUri] = useState<string | null>(null);
+  const [stampText, setStampText] = useState("");
 
   if (!permission) {
     return (
@@ -120,6 +127,35 @@ export default function ScanOdometerScreen() {
         setOcrMessage("Could not capture image. Please try again.");
         setIsProcessing(false);
         return;
+      }
+
+      if (Platform.OS !== "web") {
+        try {
+          const { status } = await MediaLibrary.requestPermissionsAsync();
+          if (status === "granted") {
+            const now = new Date();
+            setStampText(now.toLocaleString());
+            setStampUri(photo.uri);
+            await new Promise((r) => setTimeout(r, 150));
+            if (stampRef.current) {
+              const stampedUri = await captureRef(stampRef, {
+                format: "jpg",
+                quality: 0.9,
+              });
+              const asset = await MediaLibrary.createAssetAsync(stampedUri);
+              const album = await MediaLibrary.getAlbumAsync("Fuelio");
+              if (album) {
+                await MediaLibrary.addAssetsToAlbumAsync([asset], album, false);
+              } else {
+                await MediaLibrary.createAlbumAsync("Fuelio", asset, false);
+              }
+            }
+          }
+        } catch {
+          // Non-fatal: still proceed with OCR even if saving to gallery fails
+        } finally {
+          setStampUri(null);
+        }
       }
 
       await processImageUri(photo.uri);
@@ -284,6 +320,40 @@ export default function ScanOdometerScreen() {
           </Text>
         </View>
       </View>
+      {stampUri && (
+        <View
+          ref={stampRef}
+          collapsable={false}
+          style={{
+            position: "absolute",
+            left: -9999,
+            top: 0,
+            width: 800,
+            height: 600,
+          }}
+        >
+          <Image
+            source={{ uri: stampUri }}
+            style={{ width: 800, height: 600 }}
+            resizeMode="cover"
+          />
+          <View
+            style={{
+              position: "absolute",
+              right: 16,
+              bottom: 16,
+              backgroundColor: "#FFFFFF",
+              paddingHorizontal: 12,
+              paddingVertical: 6,
+              borderRadius: 6,
+            }}
+          >
+            <Text style={{ color: "#000000", fontSize: 18, fontWeight: "700" }}>
+              {stampText}
+            </Text>
+          </View>
+        </View>
+      )}
     </View>
   );
 }

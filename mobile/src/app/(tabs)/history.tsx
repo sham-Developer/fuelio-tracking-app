@@ -19,6 +19,7 @@ import { Skeleton } from "@/components/Skeleton";
 import { useAuthStore } from "@/store/authStore";
 import { useFuelStore } from "@/store/fuelStore";
 import { useTheme } from "@/theme";
+import { fuelApi } from "@/services/api";
 import { exportRecordsAsPdf } from "@/utils/pdfExport";
 
 const PAGE_SIZE = 15;
@@ -115,10 +116,13 @@ export default function HistoryScreen() {
       await performDelete(confirmState.targetId);
     } else if (confirmState.mode === "bulk") {
       setBulkDeleting(true);
-      await Promise.all(selectedList.map((id) => deleteEntry(id)));
-      setSelectedIds({});
-      await Promise.all([fetchDashboard(), fetchReport()]);
-      setBulkDeleting(false);
+      try {
+        await fuelApi.batchDelete(selectedList);
+        setSelectedIds({});
+        await Promise.all([load(), fetchDashboard(), fetchReport()]);
+      } finally {
+        setBulkDeleting(false);
+      }
     }
     setConfirmState({ visible: false, mode: "single" });
   };

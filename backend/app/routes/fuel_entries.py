@@ -3,6 +3,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel
 from pymongo.errors import DuplicateKeyError
 
 from app.database import get_database
@@ -174,6 +175,65 @@ def sync_fuel_entries(
             errors.append(f"{entry.client_id or 'unknown'}: {str(exc)}")
 
     return {"synced": synced, "skipped_duplicates": skipped, "errors": errors}
+
+
+class BatchDeleteRequest(BaseModel):
+    ids: List[str]
+
+
+@router.post("/batch", response_model=SyncFuelEntriesResponse)
+def batch_create_fuel_entries(
+    payload: SyncFuelEntriesRequest,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    """Bulk import fuel entries in a single request, skipping duplicates."""
+    db = get_database()
+    user_id = current_user["_id"]
+    synced: List[Dict[str, Any]] = []
+    skipped = 0
+    errors: List[str] = []
+
+    for entry in payload.entries:
+        try:
+            day_start = entry.refuel_date.replace(hour=0, minute=0, second=0, microsecond=0)
+            day_end = entry.refuel_date.replace(hour=23, minute=59, second=59, microsecond=999999)
+            dup = db.fuel_entries.find_one(
+                {
+                    "user_id": user_id,
+                    "vehicle_id": entry.vehicle_id,
+                    "odometer_km": entry.odometer_km,
+                    "fuel_quantity": entry.fuel_quantity,
+                    "total_amount": entry.total_amount,
+                    "refuel_date": {"$gte": day_start, "$lte": day_end},
+                }
+            )
+            if dup:
+                skipped += 1
+                continue
+            saved = _create_single_entry(db, user_id, entry)
+            synced.append(saved)
+        except Exception as exc:
+            errors.append(str(exc))
+
+    return {"synced": synced, "skipped_duplicates": skipped, "errors": errors}
+
+
+@router.post("/batch-delete")
+def batch_delete_fuel_entries(
+    payload: BatchDeleteRequest,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    """Bulk delete fuel entries by IDs in a single request."""
+    db = get_database()
+    user_id = current_user["_id"]
+    object_ids = [parse_object_id(eid) for eid in payload.ids if eid]
+    if not object_ids:
+        return {"deleted_count": 0}
+
+    result = db.fuel_entries.delete_many(
+        {"_id": {"$in": object_ids}, "user_id": user_id}
+    )
+    return {"deleted_count": result.deleted_count}
 
 
 @router.get("/{entry_id}", response_model=FuelEntryResponse)
