@@ -1,11 +1,13 @@
-import React, { useEffect } from "react";
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import React, { useCallback, useEffect } from "react";
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { MiniBarChart } from "@/components/MiniBarChart";
 import { RevealView } from "@/components/RevealView";
 import { useAuthStore } from "@/store/authStore";
 import { useFuelStore } from "@/store/fuelStore";
 import { useTheme } from "@/theme";
+import { exportRecordsAsPdf } from "@/utils/pdfExport";
 
 export default function ReportsScreen() {
   const { colors } = useTheme();
@@ -16,6 +18,12 @@ export default function ReportsScreen() {
   useEffect(() => {
     fetchReport();
   }, [fetchReport]);
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchReport();
+    }, [fetchReport])
+  );
 
   return (
     <ScrollView
@@ -29,6 +37,38 @@ export default function ReportsScreen() {
       </Text>
 
       {/* Dark forest green hero summary card matching Figma 06 · Mobile · Reports */}
+      <View style={{ flexDirection: "row", justifyContent: "flex-end", marginBottom: 10 }}>
+        <Pressable
+          onPress={() =>
+            exportRecordsAsPdf(
+              "Fuelio — Fuel Reports",
+              ["Month", "Expense", "Fuel (L)", "Distance (km)"],
+              (report?.monthly ?? []).map((m: any) => [
+                m.month || m.label || "",
+                `${currencySymbol}${(m.total_expense ?? m.expense ?? 0).toFixed(2)}`,
+                (m.total_fuel ?? m.fuel ?? 0).toFixed(1),
+                (m.total_distance_km ?? m.distance ?? 0).toFixed(0),
+              ])
+            )
+          }
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+            borderWidth: 1,
+            borderRadius: 10,
+            paddingHorizontal: 12,
+            paddingVertical: 6,
+          }}
+        >
+          <Ionicons name="document-text-outline" size={16} color={colors.text} />
+          <Text style={{ color: colors.text, fontSize: 13, fontWeight: "600" }}>
+            Download PDF
+          </Text>
+        </Pressable>
+      </View>
       <RevealView delay={50}>
         <View style={[styles.heroCard, { backgroundColor: colors.primary }]}>
           <Text style={[styles.heroLabel, { color: colors.accent }]}>Total spent</Text>

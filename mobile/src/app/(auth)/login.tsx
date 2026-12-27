@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -20,6 +21,7 @@ export default function LoginScreen() {
   const { login, isLoading, error, clearError } = useAuthStore();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
 
   const handleLogin = async () => {
     clearError();
@@ -36,9 +38,11 @@ export default function LoginScreen() {
       style={[styles.container, { backgroundColor: colors.background }]}
     >
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <View style={[styles.logoBox, { backgroundColor: colors.primary }]}>
-          <Ionicons name="speedometer-outline" size={32} color={colors.primaryText} />
-        </View>
+        <Image
+          source={require("../../../assets/logo.jpg")}
+          style={styles.logoImg}
+          resizeMode="cover"
+        />
         <Text style={[styles.title, { color: colors.text }]}>Welcome back</Text>
         <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
           Sign in to track your vehicle fuel expenses and mileage.
@@ -65,17 +69,32 @@ export default function LoginScreen() {
         />
 
         <Text style={[styles.label, { color: colors.text }]}>Password</Text>
-        <TextInput
-          value={password}
-          onChangeText={setPassword}
-          placeholder="Enter your password"
-          placeholderTextColor={colors.textSecondary}
-          secureTextEntry
-          style={[
-            styles.input,
-            { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text },
-          ]}
-        />
+        <View style={styles.passwordContainer}>
+          <TextInput
+            value={password}
+            onChangeText={setPassword}
+            placeholder="Enter your password"
+            placeholderTextColor={colors.textSecondary}
+            secureTextEntry={!showPassword}
+            style={[
+              styles.input,
+              styles.passwordInput,
+              { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text },
+            ]}
+          />
+          <Pressable
+            onPress={() => setShowPassword((prev) => !prev)}
+            style={styles.eyeButton}
+            hitSlop={8}
+            accessibilityLabel={showPassword ? "Hide password" : "Show password"}
+          >
+            <Ionicons
+              name={showPassword ? "eye-off-outline" : "eye-outline"}
+              size={20}
+              color={colors.textSecondary}
+            />
+          </Pressable>
+        </View>
 
         <Pressable
           onPress={handleLogin}
@@ -103,6 +122,12 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   scroll: { flexGrow: 1, justifyContent: "center", padding: 24 },
+  logoImg: {
+    width: 60,
+    height: 60,
+    borderRadius: 16,
+    marginBottom: 18,
+  },
   logoBox: {
     width: 60,
     height: 60,
@@ -127,6 +152,22 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     fontSize: 15,
     marginBottom: 16,
+  },
+  passwordContainer: {
+    position: "relative",
+    marginBottom: 16,
+  },
+  passwordInput: {
+    marginBottom: 0,
+    paddingRight: 44,
+  },
+  eyeButton: {
+    position: "absolute",
+    right: 12,
+    top: 0,
+    bottom: 0,
+    justifyContent: "center",
+    alignItems: "center",
   },
   button: {
     borderRadius: 12,

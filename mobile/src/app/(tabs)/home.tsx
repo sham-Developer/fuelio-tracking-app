@@ -7,7 +7,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { MiniBarChart } from "@/components/MiniBarChart";
 import { RevealView } from "@/components/RevealView";
@@ -38,6 +38,12 @@ export default function HomeScreen() {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadAll();
+    }, [loadAll])
+  );
 
   const handleSync = async () => {
     await syncPendingEntries();

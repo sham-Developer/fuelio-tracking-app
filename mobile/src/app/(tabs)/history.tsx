@@ -1,6 +1,8 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -8,17 +10,26 @@ import {
   Text,
   View,
 } from "react-native";
+import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { EmptyState } from "@/components/EmptyState";
+import { FadeInView } from "@/components/FadeInView";
+import { Skeleton } from "@/components/Skeleton";
 import { useAuthStore } from "@/store/authStore";
 import { useFuelStore } from "@/store/fuelStore";
 import { useTheme } from "@/theme";
+import { exportRecordsAsPdf } from "@/utils/pdfExport";
+
+const PAGE_SIZE = 15;
 
 export default function HistoryScreen() {
   const { colors } = useTheme();
   const user = useAuthStore((s) => s.user);
   const { entries, isLoading, fetchEntries, deleteEntry } = useFuelStore();
   const [sort, setSort] = useState<"newest" | "oldest">("newest");
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
   const currencySymbol = user?.currency === "USD" ? "$" : "₹";
 
@@ -30,12 +41,75 @@ export default function HistoryScreen() {
     load();
   }, [load]);
 
+  const performDelete = async (id: string) => {
+    setDeletingId(id);
+    await deleteEntry(id);
+    setDeletingId(null);
+    setSelectedIds((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  };
+
   const confirmDelete = (id: string) => {
+    if (Platform.OS === "web") {
+      if (typeof window !== "undefined" && window.confirm("Remove this refuelling record?")) {
+        performDelete(id);
+      }
+      return;
+    }
     Alert.alert("Delete entry", "Remove this refuelling record?", [
       { text: "Cancel", style: "cancel" },
-      { text: "Delete", style: "destructive", onPress: () => deleteEntry(id) },
+      { text: "Delete", style: "destructive", onPress: () => performDelete(id) },
     ]);
   };
+
+  const selectedList = useMemo(
+    () => Object.keys(selectedIds).filter((id) => selectedIds[id]),
+    [selectedIds]
+  );
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedList.length === 0) return;
+    const ok =
+      Platform.OS === "web"
+        ? typeof window !== "undefined" &&
+          window.confirm(`Delete ${selectedList.length} selected records?`)
+        : true;
+    if (!ok) return;
+
+    for (const id of selectedList) {
+      await performDelete(id);
+    }
+  };
+
+  const handleExportPdf = () => {
+    exportRecordsAsPdf(
+      "Fuelio — Fuel Expenses",
+      ["Date", "Vehicle", "Odometer (km)", "Litres", "Amount", "Notes"],
+      sortedEntries.map((e) => [
+        new Date(e.refuel_date).toLocaleDateString(),
+        e.vehicle_name || "Vehicle",
+        e.odometer_km,
+        e.fuel_quantity,
+        `${currencySymbol}${e.total_amount.toFixed(2)}`,
+        e.notes || "",
+      ])
+    );
+  };
+
+  const sortedEntries = useMemo(() => {
+    return [...entries].sort((a, b) => {
+      const ta = new Date(a.refuel_date).getTime();
+      const tb = new Date(b.refuel_date).getTime();
+      return sort === "newest" ? tb - ta : ta - tb;
+    });
+  }, [entries, sort]);
 
   return (
     <ScrollView
@@ -45,38 +119,118 @@ export default function HistoryScreen() {
     >
       <View style={styles.toolbar}>
         <Text style={[styles.count, { color: colors.textSecondary }]}>
-          {entries.length} records
+          {sortedEntries.length} records
         </Text>
-        <Pressable
-          onPress={() => setSort((s) => (s === "newest" ? "oldest" : "newest"))}
-          style={[
-            styles.sortBtn,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-          ]}
-        >
-          <Ionicons name="swap-vertical-outline" size={16} color={colors.text} />
-          <Text style={{ color: colors.text, fontSize: 13, fontWeight: "600" }}>
-            {sort === "newest" ? "Newest" : "Oldest"}
-          </Text>
-        </Pressable>
+        <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+          {selectedList.length > 0 && (
+            <Pressable
+              onPress={handleBulkDelete}
+              style={[
+                styles.sortBtn,
+                { backgroundColor: colors.surface, borderColor: colors.danger },
+              ]}
+            >
+              <Ionicons name="trash-outline" size={15} color={colors.danger} />
+              <Text style={{ color: colors.danger, fontSize: 13, fontWeight: "700" }}>
+                Delete ({selectedList.length})
+              </Text>
+            </Pressable>
+          )}
+          <Pressable
+            onPress={handleExportPdf}
+            style={[
+              styles.sortBtn,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <Ionicons name="document-text-outline" size={16} color={colors.text} />
+            <Text style={{ color: colors.text, fontSize: 13, fontWeight: "600" }}>
+              PDF
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => router.push("/import-entries")}
+            style={[
+              styles.sortBtn,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <Ionicons name="cloud-upload-outline" size={16} color={colors.primary} />
+            <Text style={{ color: colors.primary, fontSize: 13, fontWeight: "700" }}>
+              Import
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setSort((s) => (s === "newest" ? "oldest" : "newest"))}
+            style={[
+              styles.sortBtn,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <Ionicons name="swap-vertical-outline" size={16} color={colors.text} />
+            <Text style={{ color: colors.text, fontSize: 13, fontWeight: "600" }}>
+              {sort === "newest" ? "Newest" : "Oldest"}
+            </Text>
+          </Pressable>
+        </View>
       </View>
 
-      {entries.length === 0 ? (
+      {isLoading && sortedEntries.length === 0 ? (
+        <View style={{ gap: 10 }}>
+          {[0, 1, 2, 3].map((i) => (
+            <View
+              key={i}
+              style={[
+                styles.card,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <View style={styles.cardRow}>
+                <Skeleton width={130} height={16} />
+                <Skeleton width={64} height={18} />
+              </View>
+              <Skeleton width="75%" height={13} style={{ marginTop: 10 }} />
+            </View>
+          ))}
+        </View>
+      ) : sortedEntries.length === 0 ? (
         <EmptyState
           icon="time-outline"
           title="No history yet"
           message="Your completed refuelling entries will appear here."
         />
       ) : (
-        entries.map((item) => (
-          <View
+        sortedEntries.slice(0, visibleCount).map((item, idx) => {
+          const anims = ["slide-left", "slide-right", "zoom-in", "fade-up"] as const;
+          const isChecked = !!selectedIds[item.id];
+          const isDeleting = deletingId === item.id;
+          return (
+          <FadeInView
             key={item.id}
-            style={[
-              styles.card,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-            ]}
+            animation={anims[idx % anims.length]}
+            delay={Math.min(idx * 55, 330)}
           >
+            <View
+              style={[
+                styles.card,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: isChecked ? colors.primary : colors.border,
+                },
+              ]}
+            >
             <View style={styles.cardRow}>
+              <Pressable
+                onPress={() => toggleSelect(item.id)}
+                hitSlop={8}
+                style={{ marginRight: 10 }}
+              >
+                <Ionicons
+                  name={isChecked ? "checkbox" : "square-outline"}
+                  size={20}
+                  color={isChecked ? colors.primary : colors.textSecondary}
+                />
+              </Pressable>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.title, { color: colors.text }]}>
                   {item.vehicle_name || "Vehicle"} · {item.odometer_km} km
@@ -97,13 +251,49 @@ export default function HistoryScreen() {
                   {currencySymbol}
                   {item.total_amount.toFixed(0)}
                 </Text>
-                <Pressable onPress={() => confirmDelete(item.id)}>
-                  <Ionicons name="trash-outline" size={18} color={colors.danger} />
-                </Pressable>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                  <Pressable
+                    onPress={() =>
+                      router.push({ pathname: "/add-entry", params: { editId: item.id } })
+                    }
+                    hitSlop={8}
+                  >
+                    <Ionicons name="create-outline" size={18} color={colors.primary} />
+                  </Pressable>
+                  {isDeleting ? (
+                    <ActivityIndicator size="small" color={colors.danger} />
+                  ) : (
+                    <Pressable onPress={() => confirmDelete(item.id)} hitSlop={8}>
+                      <Ionicons name="trash-outline" size={18} color={colors.danger} />
+                    </Pressable>
+                  )}
+                </View>
               </View>
             </View>
           </View>
-        ))
+          </FadeInView>
+          );
+        })
+      )}
+      {visibleCount < sortedEntries.length && (
+        <Pressable
+          onPress={() => setVisibleCount((c) => c + PAGE_SIZE)}
+          style={[
+            styles.sortBtn,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              alignSelf: "center",
+              marginTop: 8,
+              paddingHorizontal: 20,
+              paddingVertical: 10,
+            },
+          ]}
+        >
+          <Text style={{ color: colors.primary, fontSize: 13, fontWeight: "700" }}>
+            Load more ({sortedEntries.length - visibleCount} remaining)
+          </Text>
+        </Pressable>
       )}
     </ScrollView>
   );

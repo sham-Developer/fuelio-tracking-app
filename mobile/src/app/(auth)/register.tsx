@@ -11,6 +11,7 @@ import {
   View,
 } from "react-native";
 import { Link, router } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "@/store/authStore";
 import { useTheme } from "@/theme";
 
@@ -20,6 +21,7 @@ export default function RegisterScreen() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
 
   const handleRegister = async () => {
     clearError();
@@ -74,17 +76,32 @@ export default function RegisterScreen() {
         />
 
         <Text style={[styles.label, { color: colors.text }]}>Password (min 6 characters)</Text>
-        <TextInput
-          value={password}
-          onChangeText={setPassword}
-          placeholder="Create a strong password"
-          placeholderTextColor={colors.textSecondary}
-          secureTextEntry
-          style={[
-            styles.input,
-            { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text },
-          ]}
-        />
+        <View style={styles.passwordContainer}>
+          <TextInput
+            value={password}
+            onChangeText={setPassword}
+            placeholder="Create a strong password"
+            placeholderTextColor={colors.textSecondary}
+            secureTextEntry={!showPassword}
+            style={[
+              styles.input,
+              styles.passwordInput,
+              { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text },
+            ]}
+          />
+          <Pressable
+            onPress={() => setShowPassword((prev) => !prev)}
+            style={styles.eyeButton}
+            hitSlop={8}
+            accessibilityLabel={showPassword ? "Hide password" : "Show password"}
+          >
+            <Ionicons
+              name={showPassword ? "eye-off-outline" : "eye-outline"}
+              size={20}
+              color={colors.textSecondary}
+            />
+          </Pressable>
+        </View>
 
         <Pressable
           onPress={handleRegister}
@@ -128,6 +145,22 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     fontSize: 15,
     marginBottom: 16,
+  },
+  passwordContainer: {
+    position: "relative",
+    marginBottom: 16,
+  },
+  passwordInput: {
+    marginBottom: 0,
+    paddingRight: 44,
+  },
+  eyeButton: {
+    position: "absolute",
+    right: 12,
+    top: 0,
+    bottom: 0,
+    justifyContent: "center",
+    alignItems: "center",
   },
   button: {
     borderRadius: 12,

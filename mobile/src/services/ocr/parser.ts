@@ -17,7 +17,11 @@ export function extractOdometerCandidates(rawText: string): OdometerCandidate[] 
   const candidates: OdometerCandidate[] = [];
 
   for (const raw of matches) {
-    const cleaned = raw.replace(/,/g, "");
+    let cleaned = raw.replace(/,/g, "");
+    // On 6-digit odometers without a decimal point, the first 5 digits are whole and the 6th is tenths.
+    if (/^\d{6}$/.test(cleaned)) {
+      cleaned = `${cleaned.slice(0, 5)}.${cleaned.slice(5)}`;
+    }
     const value = Number(cleaned);
     if (!Number.isFinite(value) || value <= 0) continue;
     if (seen.has(value)) continue;

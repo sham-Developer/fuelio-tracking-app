@@ -3,6 +3,7 @@
     "name": "Fuelio",
     "slug": "fuelio",
     "version": "1.0.0",
+    "icon": "./assets/logo.jpg",
     "orientation": "portrait",
     "scheme": "fuelio",
     "userInterfaceStyle": "automatic",
@@ -10,6 +11,10 @@
     "android": {
       "package": "com.fuelio.app",
       "minSdkVersion": 28,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/logo.jpg",
+        "backgroundColor": "#133A31"
+      },
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.RECORD_AUDIO"

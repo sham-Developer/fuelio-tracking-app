@@ -1,7 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Animated,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,26 +18,112 @@ import { useFuelStore } from "@/store/fuelStore";
 import { useVehicleStore } from "@/store/vehicleStore";
 import { useTheme } from "@/theme";
 
+function formatDisplayDate(date: Date): string {
+  const months = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+  ];
+  const day = date.getDate();
+  const month = months[date.getMonth()];
+  let hours = date.getHours();
+  const mins = date.getMinutes().toString().padStart(2, "0");
+  const ampm = hours >= 12 ? "PM" : "AM";
+  hours = hours % 12 || 12;
+  return `${day} ${month}, ${hours}:${mins} ${ampm}`;
+}
+
 export default function AddEntryScreen() {
   const { colors } = useTheme();
-  const params = useLocalSearchParams<{ scannedOdometer?: string; ocrUsed?: string }>();
+  const params = useLocalSearchParams<{
+    scannedOdometer?: string;
+    ocrUsed?: string;
+    editId?: string;
+  }>();
   const { vehicles, fetchVehicles } = useVehicleStore();
-  const { createEntry, fetchDashboard } = useFuelStore();
+  const { entries, createEntry, fetchDashboard, fetchEntries } = useFuelStore();
 
   const [vehicleId, setVehicleId] = useState<string>("");
-  const [odometer, setOdometer] = useState("");
-  const [quantity, setQuantity] = useState("");
-  const [totalAmount, setTotalAmount] = useState("");
-  const [pricePerLitre, setPricePerLitre] = useState("");
-  const [isFullTank, setIsFullTank] = useState(true);
   const [stationName, setStationName] = useState("");
+  const [totalAmount, setTotalAmount] = useState("");
+  const [quantity, setQuantity] = useState("");
+  const [dateTimeLabel, setDateTimeLabel] = useState(() => formatDisplayDate(new Date()));
+  const [fuelType, setFuelType] = useState("Regular");
+  const [odometer, setOdometer] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState("Cash");
   const [notes, setNotes] = useState("");
   const [ocrUsed, setOcrUsed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const slideY = useRef(new Animated.Value(600)).current;
+
+  useEffect(() => {
+    Animated.timing(slideY, {
+      toValue: 0,
+      duration: 240,
+      useNativeDriver: true,
+    }).start();
+  }, [slideY]);
 
   useEffect(() => {
     fetchVehicles();
-  }, [fetchVehicles]);
+    if (entries.length === 0) {
+      fetchEntries({ sort: "newest" });
+    }
+  }, [fetchVehicles, fetchEntries, entries.length]);
+
+  useEffect(() => {
+    if (params.editId && entries.length > 0) {
+      const target = entries.find((e) => e.id === params.editId);
+      if (target) {
+        setVehicleId(target.vehicle_id);
+        setOdometer(String(target.odometer_km));
+        setQuantity(String(target.fuel_quantity));
+        setTotalAmount(String(target.total_amount));
+        setDateTimeLabel(formatDisplayDate(new Date(target.refuel_date)));
+        if (target.station_name) setStationName(target.station_name);
+        if (target.notes) {
+          const parts = target.notes.split("•").map((p) => p.trim());
+          const extraNotes: string[] = [];
+          for (const p of parts) {
+            if (p.startsWith("Fuel:")) setFuelType(p.replace("Fuel:", "").trim());
+            else if (p.startsWith("Payment:")) setPaymentMethod(p.replace("Payment:", "").trim());
+            else if (p) extraNotes.push(p);
+          }
+          setNotes(extraNotes.join(" • "));
+        }
+        return;
+      }
+    }
+
+    if (!vehicleId || entries.length === 0) return;
+    const latest = [...entries]
+      .filter((e) => e.vehicle_id === vehicleId)
+      .sort(
+        (a, b) =>
+          new Date(b.refuel_date).getTime() - new Date(a.refuel_date).getTime()
+      )[0];
+    if (!latest) return;
+
+    if (!stationName && latest.station_name) setStationName(latest.station_name);
+    if (!totalAmount && latest.total_amount) setTotalAmount(String(latest.total_amount));
+    if (!quantity && latest.fuel_quantity) setQuantity(String(latest.fuel_quantity));
+
+    if (latest.notes) {
+      const parts = latest.notes.split("•").map((p) => p.trim());
+      const extraNotes: string[] = [];
+      for (const p of parts) {
+        if (p.startsWith("Fuel:")) {
+          setFuelType(p.replace("Fuel:", "").trim());
+        } else if (p.startsWith("Payment:")) {
+          setPaymentMethod(p.replace("Payment:", "").trim());
+        } else if (p) {
+          extraNotes.push(p);
+        }
+      }
+      if (!notes && extraNotes.length > 0) {
+        setNotes(extraNotes.join(" • "));
+      }
+    }
+  }, [vehicleId, entries, params.editId]);
 
   useEffect(() => {
     if (!vehicleId && vehicles.length > 0) {
@@ -50,34 +139,50 @@ export default function AddEntryScreen() {
     }
   }, [params.scannedOdometer, params.ocrUsed]);
 
-  const handleQuantityOrTotal = (nextQty: string, nextTotal: string) => {
-    setQuantity(nextQty);
-    setTotalAmount(nextTotal);
-    const q = Number(nextQty);
-    const t = Number(nextTotal);
-    if (q > 0 && t > 0) {
-      setPricePerLitre((t / q).toFixed(2));
+  const parsedAmount = Number(totalAmount);
+  const parsedQty = Number(quantity);
+  const livePricePerLitre =
+    Number.isFinite(parsedAmount) &&
+    Number.isFinite(parsedQty) &&
+    parsedAmount > 0 &&
+    parsedQty > 0
+      ? (parsedAmount / parsedQty).toFixed(2)
+      : null;
+
+  const showAlert = (title: string, message: string) => {
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      window.alert(`${title}: ${message}`);
+      return;
     }
+    Alert.alert(title, message);
   };
 
   const handleSubmit = async () => {
     if (!vehicleId) {
-      Alert.alert("Select vehicle", "Please add and select a vehicle first.");
+      showAlert("Select vehicle", "Please add and select a vehicle first.");
       return;
     }
     const odo = Number(odometer);
     const qty = Number(quantity);
     const tot = totalAmount ? Number(totalAmount) : undefined;
-    const ppl = pricePerLitre ? Number(pricePerLitre) : undefined;
+    const ppl = tot && qty > 0 ? Number((tot / qty).toFixed(2)) : undefined;
 
     if (!Number.isFinite(odo) || odo < 0 || !Number.isFinite(qty) || qty <= 0) {
-      Alert.alert("Invalid values", "Enter a valid odometer reading and fuel quantity.");
+      showAlert("Invalid values", "Enter a valid odometer reading and litres.");
       return;
     }
-    if ((tot === undefined || tot <= 0) && (ppl === undefined || ppl <= 0)) {
-      Alert.alert("Amount required", "Enter total amount paid or price per litre.");
+    if (tot === undefined || tot <= 0) {
+      showAlert("Amount required", "Enter the total amount paid.");
       return;
     }
+
+    const combinedNotes = [
+      fuelType.trim() ? `Fuel: ${fuelType.trim()}` : "",
+      paymentMethod.trim() ? `Payment: ${paymentMethod.trim()}` : "",
+      notes.trim(),
+    ]
+      .filter(Boolean)
+      .join(" • ");
 
     setSubmitting(true);
     const result = await createEntry({
@@ -87,242 +192,519 @@ export default function AddEntryScreen() {
       fuel_quantity: qty,
       total_amount: tot,
       price_per_litre: ppl,
-      is_full_tank: isFullTank,
+      is_full_tank: true,
       station_name: stationName.trim() || undefined,
-      notes: notes.trim() || undefined,
+      notes: combinedNotes || undefined,
       ocr_used: ocrUsed,
     });
     setSubmitting(false);
 
     if (result.ok) {
       if (result.savedOffline) {
-        Alert.alert(
+        showAlert(
           "Saved Offline",
-          "No connection detected. This entry was saved locally in SQLite and will sync when you are back online."
+          "No internet connection. Your entry is queued and will sync automatically."
         );
       } else {
-        await fetchDashboard();
+        await Promise.all([
+          fetchEntries({ sort: "newest" }),
+          fetchDashboard({ vehicle_id: vehicleId }),
+        ]);
       }
       router.back();
+    } else {
+      showAlert("Error", "Could not save fuel entry.");
     }
   };
 
   return (
-    <ScrollView
-      style={[styles.root, { backgroundColor: colors.background }]}
-      contentContainerStyle={styles.scroll}
-      keyboardShouldPersistTaps="handled"
+    <KeyboardAvoidingView
+      style={styles.backdrop}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <Text style={[styles.label, { color: colors.text }]}>Vehicle</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
-        {vehicles.map((v) => {
-          const active = vehicleId === v.id;
-          return (
+      <Pressable style={styles.backdropTouch} onPress={() => router.back()} />
+      <Animated.View
+        style={[
+          styles.sheet,
+          {
+            backgroundColor: colors.surface,
+            transform: [{ translateY: slideY }],
+          },
+        ]}
+      >
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.scrollContent}
+        >
+          {/* Header */}
+          <View style={styles.headerRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.title, { color: colors.text }]}>
+                {params.editId ? "Edit petrol expense" : "Add petrol expense"}
+              </Text>
+              <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
+                Details from your last fill-up are editable.
+              </Text>
+            </View>
             <Pressable
-              key={v.id}
-              onPress={() => setVehicleId(v.id)}
+              onPress={() => router.back()}
+              style={[styles.closeBtn, { backgroundColor: colors.background }]}
+              hitSlop={8}
+              accessibilityLabel="Close"
+            >
+              <Ionicons name="close" size={20} color={colors.text} />
+            </Pressable>
+          </View>
+
+          {/* Vehicle */}
+          <Text style={[styles.label, { color: colors.text }]}>Vehicle</Text>
+          {vehicles.length === 0 ? (
+            <Pressable
+              onPress={() => router.push("/add-vehicle")}
               style={[
-                styles.chip,
+                styles.emptyVehicleBtn,
+                { borderColor: colors.border, backgroundColor: colors.background },
+              ]}
+            >
+              <Ionicons name="add-circle-outline" size={18} color={colors.primary} />
+              <Text style={{ color: colors.primary, fontWeight: "700", fontSize: 14 }}>
+                Add a vehicle first
+              </Text>
+            </Pressable>
+          ) : (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.vehicleRow}
+            >
+              {vehicles.map((v) => {
+                const selected = v.id === vehicleId;
+                return (
+                  <Pressable
+                    key={v.id}
+                    onPress={() => setVehicleId(v.id)}
+                    style={[
+                      styles.vehicleChip,
+                      {
+                        backgroundColor: selected ? colors.primary : colors.surface,
+                        borderColor: selected ? colors.primary : colors.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        color: selected ? colors.primaryText : colors.text,
+                        fontWeight: "700",
+                        fontSize: 13,
+                      }}
+                    >
+                      {v.name}
+                    </Text>
+                    {v.is_default && (
+                      <Text
+                        style={{
+                          color: selected ? colors.primaryText : colors.textSecondary,
+                          fontSize: 11,
+                          opacity: 0.85,
+                        }}
+                      >
+                        (Default)
+                      </Text>
+                    )}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          )}
+
+          {/* Station */}
+          <Text style={[styles.label, { color: colors.text }]}>Station</Text>
+          <TextInput
+            value={stationName}
+            onChangeText={setStationName}
+            placeholder="Shell City Centre"
+            placeholderTextColor={colors.textSecondary}
+            style={[
+              styles.input,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+                color: colors.text,
+              },
+            ]}
+          />
+
+          {/* Amount + Litres */}
+          <View style={styles.row}>
+            <View style={styles.halfCol}>
+              <Text style={[styles.label, { color: colors.text }]}>Amount</Text>
+              <View
+                style={[
+                  styles.inputWithAdornment,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <Text style={[styles.adornment, { color: colors.text }]}>₹</Text>
+                <TextInput
+                  value={totalAmount}
+                  onChangeText={setTotalAmount}
+                  placeholder="210.42"
+                  placeholderTextColor={colors.textSecondary}
+                  keyboardType="decimal-pad"
+                  style={[styles.flexInput, { color: colors.text }]}
+                />
+              </View>
+            </View>
+
+            <View style={styles.halfCol}>
+              <Text style={[styles.label, { color: colors.text }]}>Litres</Text>
+              <View
+                style={[
+                  styles.inputWithAdornment,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <TextInput
+                  value={quantity}
+                  onChangeText={setQuantity}
+                  placeholder="2"
+                  placeholderTextColor={colors.textSecondary}
+                  keyboardType="decimal-pad"
+                  style={[styles.flexInput, { color: colors.text }]}
+                />
+                <Text style={[styles.adornment, { color: colors.textSecondary }]}>L</Text>
+              </View>
+            </View>
+          </View>
+
+          {/* Date & time + Fuel type */}
+          {livePricePerLitre && (
+            <Text style={[styles.pplHint, { color: colors.primary }]}>
+              Price per litre: ₹ {livePricePerLitre} / L
+            </Text>
+          )}
+          <View style={styles.row}>
+            <View style={styles.halfCol}>
+              <Text style={[styles.label, { color: colors.text }]}>Date &amp; time</Text>
+              <TextInput
+                value={dateTimeLabel}
+                onChangeText={setDateTimeLabel}
+                placeholder="5 Dec, 8:30 AM"
+                placeholderTextColor={colors.textSecondary}
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                    color: colors.text,
+                  },
+                ]}
+              />
+            </View>
+
+            <View style={styles.halfCol}>
+              <Text style={[styles.label, { color: colors.text }]}>Fuel type</Text>
+              <TextInput
+                value={fuelType}
+                onChangeText={setFuelType}
+                placeholder="Regular"
+                placeholderTextColor={colors.textSecondary}
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                    color: colors.text,
+                  },
+                ]}
+              />
+            </View>
+          </View>
+
+          {/* Odometer + Camera */}
+          <Text style={[styles.label, { color: colors.text }]}>Odometer</Text>
+          <View style={styles.odometerRow}>
+            <TextInput
+              value={odometer}
+              onChangeText={(t) => {
+                setOdometer(t);
+                setOcrUsed(false);
+              }}
+              placeholder="Enter reading (km)"
+              placeholderTextColor={colors.textSecondary}
+              keyboardType="decimal-pad"
+              style={[
+                styles.input,
+                styles.odometerInput,
                 {
-                  backgroundColor: active ? colors.primary : colors.surface,
-                  borderColor: active ? colors.primary : colors.border,
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border,
+                  color: colors.text,
+                },
+              ]}
+            />
+            <Pressable
+              onPress={() => router.push("/scan-odometer")}
+              style={styles.cameraBtn}
+            >
+              <Ionicons name="camera-outline" size={18} color={colors.primary} />
+              <Text style={[styles.cameraBtnText, { color: colors.text }]}>
+                Camera
+              </Text>
+            </Pressable>
+          </View>
+
+          {/* Payment + Notes */}
+          <View style={styles.row}>
+            <View style={styles.halfCol}>
+              <Text style={[styles.label, { color: colors.text }]}>Payment</Text>
+              <TextInput
+                value={paymentMethod}
+                onChangeText={setPaymentMethod}
+                placeholder="Cash"
+                placeholderTextColor={colors.textSecondary}
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                    color: colors.text,
+                  },
+                ]}
+              />
+            </View>
+
+            <View style={styles.halfCol}>
+              <Text style={[styles.label, { color: colors.text }]}>Notes</Text>
+              <TextInput
+                value={notes}
+                onChangeText={setNotes}
+                placeholder="Optional note"
+                placeholderTextColor={colors.textSecondary}
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                    color: colors.text,
+                  },
+                ]}
+              />
+            </View>
+          </View>
+
+          {/* Footer Buttons */}
+          <View style={styles.footerRow}>
+            <Pressable
+              onPress={() => router.back()}
+              style={[
+                styles.cancelBtn,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border,
                 },
               ]}
             >
-              <Text style={{ color: active ? colors.primaryText : colors.text, fontWeight: "600" }}>
-                {v.name}
+              <Text style={[styles.cancelBtnText, { color: colors.text }]}>
+                Cancel
               </Text>
             </Pressable>
-          );
-        })}
-      </ScrollView>
 
-      <Text style={[styles.label, { color: colors.text }]}>Odometer Reading (km) *</Text>
-      <View style={styles.odoRow}>
-        <TextInput
-          value={odometer}
-          onChangeText={(val) => {
-            setOdometer(val);
-            setOcrUsed(false);
-          }}
-          placeholder="e.g. 14250"
-          keyboardType="numeric"
-          placeholderTextColor={colors.textSecondary}
-          style={[
-            styles.input,
-            {
-              flex: 1,
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
-              color: colors.text,
-            },
-          ]}
-        />
-        <Pressable
-          onPress={() => router.push("/scan-odometer")}
-          style={[styles.scanBtn, { backgroundColor: colors.primary }]}
-        >
-          <Ionicons name="camera-outline" size={20} color={colors.primaryText} />
-          <Text style={{ color: colors.primaryText, fontWeight: "700", fontSize: 13 }}>Scan</Text>
-        </Pressable>
-      </View>
-
-      <View style={styles.row}>
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.label, { color: colors.text }]}>Quantity (L) *</Text>
-          <TextInput
-            value={quantity}
-            onChangeText={(v) => handleQuantityOrTotal(v, totalAmount)}
-            placeholder="5.5"
-            keyboardType="decimal-pad"
-            placeholderTextColor={colors.textSecondary}
-            style={[
-              styles.input,
-              { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text },
-            ]}
-          />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.label, { color: colors.text }]}>Total Paid *</Text>
-          <TextInput
-            value={totalAmount}
-            onChangeText={(v) => handleQuantityOrTotal(quantity, v)}
-            placeholder="550"
-            keyboardType="decimal-pad"
-            placeholderTextColor={colors.textSecondary}
-            style={[
-              styles.input,
-              { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text },
-            ]}
-          />
-        </View>
-      </View>
-
-      <Text style={[styles.label, { color: colors.text }]}>Price per Litre (auto-calculated)</Text>
-      <TextInput
-        value={pricePerLitre}
-        onChangeText={setPricePerLitre}
-        placeholder="100.00"
-        keyboardType="decimal-pad"
-        placeholderTextColor={colors.textSecondary}
-        style={[
-          styles.input,
-          { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text },
-        ]}
-      />
-
-      <Pressable onPress={() => setIsFullTank((f) => !f)} style={styles.toggleRow}>
-        <Text style={{ color: colors.text, fontWeight: "600" }}>Full tank refuel</Text>
-        <Text style={{ color: isFullTank ? colors.primary : colors.textSecondary, fontWeight: "700" }}>
-          {isFullTank ? "YES (verified mileage)" : "NO (partial)"}
-        </Text>
-      </Pressable>
-
-      <Text style={[styles.label, { color: colors.text }]}>Fuel Station (optional)</Text>
-      <TextInput
-        value={stationName}
-        onChangeText={setStationName}
-        placeholder="e.g. IndianOil Highway"
-        placeholderTextColor={colors.textSecondary}
-        style={[
-          styles.input,
-          { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text },
-        ]}
-      />
-
-      <Text style={[styles.label, { color: colors.text }]}>Notes (optional)</Text>
-      <TextInput
-        value={notes}
-        onChangeText={setNotes}
-        placeholder="Any notes..."
-        placeholderTextColor={colors.textSecondary}
-        multiline
-        style={[
-          styles.input,
-          {
-            backgroundColor: colors.surface,
-            borderColor: colors.border,
-            color: colors.text,
-            minHeight: 72,
-            textAlignVertical: "top",
-          },
-        ]}
-      />
-
-      <View style={styles.btnRow}>
-        <Pressable
-          onPress={() => router.back()}
-          style={[
-            styles.cancelBtn,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-          ]}
-        >
-          <Text style={[styles.cancelText, { color: colors.text }]}>Cancel</Text>
-        </Pressable>
-        <Pressable
-          onPress={handleSubmit}
-          disabled={submitting}
-          style={[
-            styles.saveBtn,
-            { flex: 1, backgroundColor: colors.primary, opacity: submitting ? 0.7 : 1 },
-          ]}
-        >
-          {submitting ? (
-            <ActivityIndicator color={colors.primaryText} />
-          ) : (
-            <Text style={[styles.saveText, { color: colors.primaryText }]}>Save expense</Text>
-          )}
-        </Pressable>
-      </View>
-    </ScrollView>
+            <Pressable
+              onPress={handleSubmit}
+              disabled={submitting}
+              style={[
+                styles.saveBtn,
+                {
+                  backgroundColor: colors.primary,
+                  opacity: submitting ? 0.7 : 1,
+                },
+              ]}
+            >
+              {submitting ? (
+                <ActivityIndicator color={colors.primaryText} />
+              ) : (
+                <Text style={[styles.saveBtnText, { color: colors.primaryText }]}>
+                  Save expense
+                </Text>
+              )}
+            </Pressable>
+          </View>
+        </ScrollView>
+      </Animated.View>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1 },
-  scroll: { padding: 18, paddingBottom: 40 },
-  label: { fontSize: 13, fontWeight: "600", marginBottom: 6, marginTop: 10 },
+  backdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0, 0, 0, 0.35)",
+    justifyContent: "flex-end",
+  },
+  backdropTouch: {
+    flex: 1,
+  },
+  sheet: {
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    maxHeight: "90%",
+    paddingTop: 22,
+    paddingHorizontal: 20,
+    paddingBottom: 24,
+  },
+  scrollContent: {
+    paddingBottom: 8,
+  },
+  headerRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    marginBottom: 20,
+    gap: 12,
+  },
+  title: {
+    fontSize: 22,
+    fontWeight: "800",
+    letterSpacing: -0.3,
+  },
+  subtitle: {
+    fontSize: 13,
+    marginTop: 4,
+  },
+  closeBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  label: {
+    fontSize: 13,
+    fontWeight: "700",
+    marginBottom: 6,
+  },
+  vehicleRow: {
+    flexDirection: "row",
+    gap: 8,
+    paddingBottom: 14,
+  },
+  vehicleChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  emptyVehicleBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    borderRadius: 12,
+    paddingVertical: 12,
+    marginBottom: 14,
+  },
   input: {
     borderWidth: 1,
     borderRadius: 12,
     paddingHorizontal: 14,
-    paddingVertical: 11,
+    paddingVertical: 12,
     fontSize: 15,
+    marginBottom: 14,
   },
-  odoRow: { flexDirection: "row", gap: 10, alignItems: "center" },
-  scanBtn: {
+  row: {
+    flexDirection: "row",
+    gap: 12,
+  },
+  halfCol: {
+    flex: 1,
+  },
+  pplHint: {
+    fontSize: 12,
+    fontWeight: "600",
+    marginTop: -6,
+    marginBottom: 12,
+  },
+  inputWithAdornment: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    borderWidth: 1,
     borderRadius: 12,
     paddingHorizontal: 14,
+    marginBottom: 14,
+  },
+  adornment: {
+    fontSize: 15,
+    fontWeight: "600",
+    marginRight: 6,
+  },
+  flexInput: {
+    flex: 1,
     paddingVertical: 12,
+    fontSize: 15,
   },
-  row: { flexDirection: "row", gap: 10 },
-  chip: {
-    borderWidth: 1,
-    borderRadius: 20,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    marginRight: 8,
-  },
-  toggleRow: {
+  odometerRow: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
-    paddingVertical: 14,
-    marginTop: 6,
+    gap: 10,
+    marginBottom: 14,
   },
-  btnRow: { flexDirection: "row", gap: 10, marginTop: 18 },
+  odometerInput: {
+    flex: 1,
+    marginBottom: 0,
+  },
+  cameraBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    backgroundColor: "#E6F0EC",
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+  },
+  cameraBtnText: {
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  footerRow: {
+    flexDirection: "row",
+    gap: 12,
+    marginTop: 8,
+  },
   cancelBtn: {
-    flex: 0.7,
+    flex: 1,
     borderWidth: 1,
     borderRadius: 14,
     paddingVertical: 14,
     alignItems: "center",
+    justifyContent: "center",
   },
-  cancelText: { fontSize: 15, fontWeight: "600" },
-  saveBtn: { borderRadius: 14, paddingVertical: 14, alignItems: "center" },
-  saveText: { fontSize: 15, fontWeight: "700" },
+  cancelBtnText: {
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  saveBtn: {
+    flex: 1,
+    borderRadius: 14,
+    paddingVertical: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  saveBtnText: {
+    fontSize: 15,
+    fontWeight: "700",
+  },
 });
-

@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Alert,
   Pressable,
@@ -13,11 +13,17 @@ import { Ionicons } from "@expo/vector-icons";
 import { EmptyState } from "@/components/EmptyState";
 import { useVehicleStore } from "@/store/vehicleStore";
 import { useTheme } from "@/theme";
+import { exportRecordsAsPdf } from "@/utils/pdfExport";
 
 export default function VehiclesScreen() {
   const { colors } = useTheme();
   const { vehicles, isLoading, fetchVehicles, setDefaultVehicle, deleteVehicle } =
     useVehicleStore();
+  const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
+
+  const toggleReveal = (id: string) => {
+    setRevealedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   useEffect(() => {
     fetchVehicles();
@@ -36,6 +42,42 @@ export default function VehiclesScreen() {
         contentContainerStyle={styles.scroll}
         refreshControl={<RefreshControl refreshing={isLoading} onRefresh={fetchVehicles} />}
       >
+        {vehicles.length > 0 && (
+          <View style={{ flexDirection: "row", justifyContent: "flex-end", marginBottom: 10 }}>
+            <Pressable
+              onPress={() =>
+                exportRecordsAsPdf(
+                  "Fuelio — Vehicles",
+                  ["Name", "Brand & Model", "Type", "Fuel", "Registration", "Odometer (km)"],
+                  vehicles.map((v) => [
+                    v.name,
+                    `${v.brand} ${v.model}`,
+                    v.vehicle_type,
+                    v.fuel_type,
+                    v.registration_number,
+                    v.current_odometer_km,
+                  ])
+                )
+              }
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+                borderWidth: 1,
+                borderRadius: 10,
+                paddingHorizontal: 12,
+                paddingVertical: 6,
+              }}
+            >
+              <Ionicons name="document-text-outline" size={16} color={colors.text} />
+              <Text style={{ color: colors.text, fontSize: 13, fontWeight: "600" }}>
+                Download PDF
+              </Text>
+            </Pressable>
+          </View>
+        )}
         {vehicles.length === 0 ? (
           <EmptyState
             icon="car-outline"
@@ -64,12 +106,28 @@ export default function VehiclesScreen() {
                     ) : null}
                   </View>
                   <Text style={[styles.meta, { color: colors.textSecondary }]}>
-                    {v.brand} {v.model} · {v.vehicle_type} · {v.fuel_type}
+                    {revealedIds[v.id]
+                      ? `${v.brand} ${v.model} · ${v.vehicle_type} · ${v.fuel_type}`
+                      : "** · ** · **"}
                   </Text>
                   <Text style={[styles.meta, { color: colors.textSecondary }]}>
-                    {v.registration_number} · {v.current_odometer_km} km
+                    {revealedIds[v.id]
+                      ? `${v.registration_number} · ${v.current_odometer_km} km`
+                      : "** · ** km"}
                   </Text>
                 </View>
+                <Pressable
+                  onPress={() => toggleReveal(v.id)}
+                  hitSlop={8}
+                  accessibilityLabel={revealedIds[v.id] ? "Hide details" : "Reveal details"}
+                  style={{ padding: 6 }}
+                >
+                  <Ionicons
+                    name={revealedIds[v.id] ? "eye-off-outline" : "eye-outline"}
+                    size={20}
+                    color={colors.textSecondary}
+                  />
+                </Pressable>
               </View>
               <View style={[styles.actions, { borderTopColor: colors.border }]}>
                 {!v.is_default ? (

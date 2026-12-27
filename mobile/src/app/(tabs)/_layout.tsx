@@ -1,19 +1,27 @@
-import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useState } from "react";
+import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { Tabs, router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ProfileDrawer } from "@/components/ProfileDrawer";
 import { useTheme } from "@/theme";
 
-function BrandHeader() {
+function BrandHeader({ onPressLogo }: { onPressLogo: () => void }) {
   const { colors } = useTheme();
   return (
-    <View style={styles.brandRow}>
-      <View style={[styles.logoBox, { backgroundColor: colors.primary }]}>
-        <Text style={[styles.logoText, { color: colors.primaryText }]}>F</Text>
-      </View>
+    <Pressable
+      onPress={onPressLogo}
+      style={styles.brandRow}
+      hitSlop={8}
+      accessibilityLabel="Open profile drawer"
+    >
+      <Image
+        source={require("../../../assets/logo.jpg")}
+        style={styles.logoImg}
+        resizeMode="cover"
+      />
       <Text style={[styles.wordmark, { color: colors.text }]}>Fuelio</Text>
-    </View>
+    </Pressable>
   );
 }
 
@@ -38,7 +46,6 @@ function FloatingTabBar({ state, descriptors, navigation }: any) {
     vehicles: "car-outline",
     history: "receipt-outline",
     reports: "bar-chart-outline",
-    profile: "person-outline",
   };
 
   return (
@@ -57,7 +64,10 @@ function FloatingTabBar({ state, descriptors, navigation }: any) {
           { backgroundColor: colors.surface, borderColor: colors.border },
         ]}
       >
-        {state.routes.map((route: any, index: number) => {
+        {state.routes
+          .filter((route: any) => route.name !== "profile")
+          .map((route: any) => {
+            const index = state.routes.indexOf(route);
           const { options } = descriptors[route.key];
           const label = options.title ?? route.name;
           const isFocused = state.index === index;
@@ -114,29 +124,41 @@ function FloatingTabBar({ state, descriptors, navigation }: any) {
 
 export default function TabsLayout() {
   const { colors } = useTheme();
+  const [drawerVisible, setDrawerVisible] = useState(false);
 
   return (
-    <Tabs
-      tabBar={(props) => <FloatingTabBar {...props} />}
-      screenOptions={{
-        headerStyle: { backgroundColor: colors.background },
-        headerTintColor: colors.text,
-        headerShadowVisible: false,
-        headerTitle: () => <BrandHeader />,
-        headerRight: () => <HeaderAddButton />,
-      }}
-    >
-      <Tabs.Screen name="home" options={{ title: "Home" }} />
-      <Tabs.Screen name="vehicles" options={{ title: "Vehicles" }} />
-      <Tabs.Screen name="history" options={{ title: "Expenses" }} />
-      <Tabs.Screen name="reports" options={{ title: "Reports" }} />
-      <Tabs.Screen name="profile" options={{ title: "Profile" }} />
-    </Tabs>
+    <>
+      <Tabs
+        tabBar={(props) => <FloatingTabBar {...props} />}
+        screenOptions={{
+          headerStyle: { backgroundColor: colors.background },
+          headerTintColor: colors.text,
+          headerShadowVisible: false,
+          headerTitle: () => <BrandHeader onPressLogo={() => setDrawerVisible(true)} />,
+          headerRight: () => <HeaderAddButton />,
+        }}
+      >
+        <Tabs.Screen name="home" options={{ title: "Home" }} />
+        <Tabs.Screen name="vehicles" options={{ title: "Vehicles" }} />
+        <Tabs.Screen name="history" options={{ title: "Expenses" }} />
+        <Tabs.Screen name="reports" options={{ title: "Reports" }} />
+        <Tabs.Screen name="profile" options={{ href: null }} />
+      </Tabs>
+      <ProfileDrawer
+        visible={drawerVisible}
+        onClose={() => setDrawerVisible(false)}
+      />
+    </>
   );
 }
 
 const styles = StyleSheet.create({
   brandRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  logoImg: {
+    width: 32,
+    height: 32,
+    borderRadius: 9,
+  },
   logoBox: {
     width: 34,
     height: 34,
