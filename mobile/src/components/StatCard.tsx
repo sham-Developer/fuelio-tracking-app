@@ -1,6 +1,7 @@
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { FadeInView } from "@/components/FadeInView";
 import { useTheme } from "@/theme";
 
 interface StatCardProps {
@@ -20,14 +21,18 @@ export function StatCard({ label, value, subtitle, icon }: StatCardProps) {
       ]}
     >
       {icon ? (
-        <View style={[styles.iconBadge, { backgroundColor: colors.iconBg }]}>
-          <Ionicons name={icon} size={18} color={colors.primary} />
-        </View>
+        <FadeInView animation="zoom-in" delay={140}>
+          <View style={[styles.iconBadge, { backgroundColor: colors.iconBg }]}>
+            <Ionicons name={icon} size={18} color={colors.primary} />
+          </View>
+        </FadeInView>
       ) : null}
       <Text style={[styles.label, { color: colors.textSecondary }]}>{label}</Text>
-      <Text style={[styles.value, { color: colors.text }]} numberOfLines={1}>
-        {value}
-      </Text>
+      <FadeInView animation="zoom-in" delay={180}>
+        <Text style={[styles.value, { color: colors.text }]} numberOfLines={1}>
+          {value}
+        </Text>
+      </FadeInView>
       {subtitle ? (
         <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
           {subtitle}

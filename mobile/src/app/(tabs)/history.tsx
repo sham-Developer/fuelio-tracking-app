@@ -338,13 +338,13 @@ export default function HistoryScreen() {
         />
       ) : (
         sortedEntries.slice(0, visibleCount).map((item, idx) => {
-          const anims = ["slide-left", "slide-right", "zoom-in", "fade-up"] as const;
+          const anim = idx % 2 === 0 ? "slide-left" : "slide-right";
           const isChecked = !!selectedIds[item.id];
           const isDeleting = deletingId === item.id;
           return (
           <FadeInView
             key={item.id}
-            animation={anims[idx % anims.length]}
+            animation={anim}
             delay={Math.min(idx * 55, 330)}
           >
             <View
@@ -392,7 +392,11 @@ export default function HistoryScreen() {
                   </Text>
                 ) : null}
               </View>
-              <View style={{ alignItems: "flex-end", gap: 8 }}>
+              <FadeInView
+                animation="zoom-in"
+                delay={Math.min(idx * 55 + 110, 420)}
+                style={{ alignItems: "flex-end", gap: 8 }}
+              >
                 <Text style={[styles.amount, { color: colors.text }]}>
                   {currencySymbol}
                   {item.total_amount.toFixed(0)}
@@ -414,7 +418,7 @@ export default function HistoryScreen() {
                     </Pressable>
                   )}
                 </View>
-              </View>
+              </FadeInView>
             </View>
           </View>
           </FadeInView>

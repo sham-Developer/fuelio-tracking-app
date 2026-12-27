@@ -12,6 +12,7 @@ import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { EmptyState } from "@/components/EmptyState";
+import { FadeInView } from "@/components/FadeInView";
 import { useVehicleStore } from "@/store/vehicleStore";
 import { useTheme } from "@/theme";
 import { exportRecordsAsPdf } from "@/utils/pdfExport";
@@ -132,9 +133,13 @@ export default function VehiclesScreen() {
         ) : (
           vehicles
             .filter((v) => v.id !== pendingDelete?.id)
-            .map((v) => (
-            <View
+            .map((v, idx) => (
+            <FadeInView
               key={v.id}
+              animation={idx % 2 === 0 ? "slide-left" : "slide-right"}
+              delay={Math.min(idx * 70, 350)}
+            >
+            <View
               style={[
                 styles.card,
                 { backgroundColor: colors.surface, borderColor: colors.border },
@@ -208,6 +213,7 @@ export default function VehiclesScreen() {
                 </View>
               </View>
             </View>
+            </FadeInView>
           ))
         )}
       </ScrollView>

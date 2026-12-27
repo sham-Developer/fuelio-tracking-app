@@ -1,5 +1,6 @@
-import React, { useEffect, useRef } from "react";
+import React, { useCallback, useRef } from "react";
 import { Animated, StyleProp, ViewStyle } from "react-native";
+import { useFocusEffect } from "expo-router";
 
 export type RevealAnimation =
   | "fade-up"
@@ -38,48 +39,59 @@ export function FadeInView({
     new Animated.Value(animation === "zoom-in" ? 0.88 : 1)
   ).current;
 
-  useEffect(() => {
-    const animations: Animated.CompositeAnimation[] = [
-      Animated.timing(opacity, {
-        toValue: 1,
-        duration,
-        delay,
-        useNativeDriver: true,
-      }),
-    ];
+  useFocusEffect(
+    useCallback(() => {
+      opacity.setValue(0);
+      if (animation === "slide-left") translateX.setValue(28);
+      else if (animation === "slide-right") translateX.setValue(-28);
+      if (animation === "fade-up") translateY.setValue(18);
+      else if (animation === "fade-down") translateY.setValue(-18);
+      if (animation === "zoom-in") scale.setValue(0.88);
 
-    if (animation === "slide-left" || animation === "slide-right") {
-      animations.push(
-        Animated.timing(translateX, {
-          toValue: 0,
-          duration,
-          delay,
-          useNativeDriver: true,
-        })
-      );
-    } else if (animation === "fade-up" || animation === "fade-down") {
-      animations.push(
-        Animated.timing(translateY, {
-          toValue: 0,
-          duration,
-          delay,
-          useNativeDriver: true,
-        })
-      );
-    } else if (animation === "zoom-in") {
-      animations.push(
-        Animated.spring(scale, {
+      const animations: Animated.CompositeAnimation[] = [
+        Animated.timing(opacity, {
           toValue: 1,
+          duration,
           delay,
-          friction: 7,
-          tension: 70,
           useNativeDriver: true,
-        })
-      );
-    }
+        }),
+      ];
 
-    Animated.parallel(animations).start();
-  }, [opacity, translateX, translateY, scale, animation, delay, duration]);
+      if (animation === "slide-left" || animation === "slide-right") {
+        animations.push(
+          Animated.timing(translateX, {
+            toValue: 0,
+            duration,
+            delay,
+            useNativeDriver: true,
+          })
+        );
+      } else if (animation === "fade-up" || animation === "fade-down") {
+        animations.push(
+          Animated.timing(translateY, {
+            toValue: 0,
+            duration,
+            delay,
+            useNativeDriver: true,
+          })
+        );
+      } else if (animation === "zoom-in") {
+        animations.push(
+          Animated.spring(scale, {
+            toValue: 1,
+            delay,
+            friction: 7,
+            tension: 70,
+            useNativeDriver: true,
+          })
+        );
+      }
+
+      const parallel = Animated.parallel(animations);
+      parallel.start();
+      return () => parallel.stop();
+    }, [opacity, translateX, translateY, scale, animation, delay, duration])
+  );
 
   return (
     <Animated.View

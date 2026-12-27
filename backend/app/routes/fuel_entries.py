@@ -203,8 +203,12 @@ def batch_create_fuel_entries(
     if not vehicle:
         raise HTTPException(status_code=404, detail="Vehicle not found")
 
+    db.fuel_entries.update_many(
+        {"user_id": user_id, "vehicle_id": vehicle_id},
+        {"$set": {"vehicle_id": vehicle_oid}},
+    )
     existing_docs = list(
-        db.fuel_entries.find({"user_id": user_id, "vehicle_id": vehicle_id}).sort(
+        db.fuel_entries.find({"user_id": user_id, "vehicle_id": vehicle_oid}).sort(
             [("refuel_date", -1), ("odometer_km", -1)]
         )
     )
@@ -248,7 +252,7 @@ def batch_create_fuel_entries(
 
         doc: Dict[str, Any] = {
             "user_id": user_id,
-            "vehicle_id": entry.vehicle_id,
+            "vehicle_id": vehicle_oid,
             "vehicle_name": vehicle.get("name"),
             "client_id": entry.client_id or str(uuid4()),
             "refuel_date": entry.refuel_date,

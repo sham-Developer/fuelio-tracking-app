@@ -132,6 +132,7 @@ export default function TabsLayout() {
       <Tabs
         tabBar={(props) => <FloatingTabBar {...props} />}
         screenOptions={{
+          animation: "shift",
           headerStyle: { backgroundColor: colors.background },
           headerTintColor: colors.text,
           headerShadowVisible: false,

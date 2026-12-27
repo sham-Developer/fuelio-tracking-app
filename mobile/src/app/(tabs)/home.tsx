@@ -137,31 +137,37 @@ export default function HomeScreen() {
           </ScrollView>
         ) : null}
 
-        <RevealView delay={60}>
-          <View style={styles.grid}>
+        <View style={styles.grid}>
+          <RevealView animation="slide-right" delay={40} style={{ flex: 1, minWidth: "46%" }}>
             <StatCard
               icon="wallet-outline"
               label="Spent this month"
               value={`${currencySymbol}${(dashboard?.current_month_expense ?? 0).toFixed(0)}`}
             />
+          </RevealView>
+          <RevealView animation="slide-left" delay={80} style={{ flex: 1, minWidth: "46%" }}>
             <StatCard
               icon="water-outline"
               label="Fuel purchased"
               value={`${(dashboard?.total_fuel ?? 0).toFixed(1)} L`}
             />
+          </RevealView>
+          <RevealView animation="slide-right" delay={120} style={{ flex: 1, minWidth: "46%" }}>
             <StatCard
               icon="speedometer-outline"
               label="Avg mileage"
               value={dashboard?.average_mileage ? `${dashboard.average_mileage} km/L` : "—"}
             />
+          </RevealView>
+          <RevealView animation="slide-left" delay={160} style={{ flex: 1, minWidth: "46%" }}>
             <StatCard
               icon="navigate-outline"
               label="Distance"
               value={`${(dashboard?.distance_travelled_km ?? 0).toFixed(0)} km`}
               subtitle={`${dashboard?.entry_count ?? 0} entries`}
             />
-          </View>
-        </RevealView>
+          </RevealView>
+        </View>
 
         <RevealView delay={140}>
           <MiniBarChart
