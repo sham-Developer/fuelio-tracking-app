@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   Pressable,
   RefreshControl,
@@ -24,6 +24,13 @@ export default function HomeScreen() {
   const { dashboard, pendingEntries, isLoading, isSyncing, fetchDashboard, fetchPending, syncPendingEntries } =
     useFuelStore();
   const { vehicles, selectedVehicleId, fetchVehicles, selectVehicle } = useVehicleStore();
+  const [refreshing, setRefreshing] = useState(false);
+
+  const onManualRefresh = async () => {
+    setRefreshing(true);
+    await loadAll();
+    setRefreshing(false);
+  };
 
   const currencySymbol = user?.currency === "USD" ? "$" : "₹";
 
@@ -54,7 +61,7 @@ export default function HomeScreen() {
     <View style={[styles.root, { backgroundColor: colors.background }]}>
       <ScrollView
         contentContainerStyle={styles.scroll}
-        refreshControl={<RefreshControl refreshing={isLoading} onRefresh={loadAll} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onManualRefresh} />}
       >
         <Text style={[styles.greeting, { color: colors.textSecondary }]}>
           Hello, {user?.name || "Driver"}

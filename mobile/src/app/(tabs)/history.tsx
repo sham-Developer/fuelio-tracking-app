@@ -10,8 +10,9 @@ import {
   Text,
   View,
 } from "react-native";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { ConfirmModal } from "@/components/ConfirmModal";
 import { EmptyState } from "@/components/EmptyState";
 import { FadeInView } from "@/components/FadeInView";
 import { Skeleton } from "@/components/Skeleton";
@@ -25,11 +26,18 @@ const PAGE_SIZE = 15;
 export default function HistoryScreen() {
   const { colors } = useTheme();
   const user = useAuthStore((s) => s.user);
-  const { entries, isLoading, fetchEntries, deleteEntry } = useFuelStore();
+  const { entries, isLoading, fetchEntries, deleteEntry, fetchDashboard, fetchReport } = useFuelStore();
   const [sort, setSort] = useState<"newest" | "oldest">("newest");
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [confirmState, setConfirmState] = useState<{
+    visible: boolean;
+    mode: "single" | "bulk";
+    targetId?: string;
+  }>({ visible: false, mode: "single" });
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   const currencySymbol = user?.currency === "USD" ? "$" : "₹";
 
@@ -41,6 +49,12 @@ export default function HistoryScreen() {
     load();
   }, [load]);
 
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load])
+  );
+
   const performDelete = async (id: string) => {
     setDeletingId(id);
     await deleteEntry(id);
@@ -50,19 +64,11 @@ export default function HistoryScreen() {
       delete next[id];
       return next;
     });
+    await Promise.all([fetchDashboard(), fetchReport()]);
   };
 
   const confirmDelete = (id: string) => {
-    if (Platform.OS === "web") {
-      if (typeof window !== "undefined" && window.confirm("Remove this refuelling record?")) {
-        performDelete(id);
-      }
-      return;
-    }
-    Alert.alert("Delete entry", "Remove this refuelling record?", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Delete", style: "destructive", onPress: () => performDelete(id) },
-    ]);
+    setConfirmState({ visible: true, mode: "single", targetId: id });
   };
 
   const selectedList = useMemo(
@@ -74,18 +80,47 @@ export default function HistoryScreen() {
     setSelectedIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const handleBulkDelete = async () => {
-    if (selectedList.length === 0) return;
-    const ok =
-      Platform.OS === "web"
-        ? typeof window !== "undefined" &&
-          window.confirm(`Delete ${selectedList.length} selected records?`)
-        : true;
-    if (!ok) return;
+  const toggleSelectPage = () => {
+    const pageItems = sortedEntries.slice(0, visibleCount);
+    const allSelected = pageItems.length > 0 && pageItems.every((i) => selectedIds[i.id]);
+    setSelectedIds((prev) => {
+      const next = { ...prev };
+      for (const item of pageItems) {
+        if (allSelected) delete next[item.id];
+        else next[item.id] = true;
+      }
+      return next;
+    });
+  };
 
-    for (const id of selectedList) {
-      await performDelete(id);
+  const toggleSelectAll = () => {
+    const allSelected =
+      sortedEntries.length > 0 && sortedEntries.every((i) => selectedIds[i.id]);
+    if (allSelected) {
+      setSelectedIds({});
+    } else {
+      const next: Record<string, boolean> = {};
+      for (const item of sortedEntries) next[item.id] = true;
+      setSelectedIds(next);
     }
+  };
+
+  const handleBulkDelete = () => {
+    if (selectedList.length === 0) return;
+    setConfirmState({ visible: true, mode: "bulk" });
+  };
+
+  const handleConfirmModal = async () => {
+    if (confirmState.mode === "single" && confirmState.targetId) {
+      await performDelete(confirmState.targetId);
+    } else if (confirmState.mode === "bulk") {
+      setBulkDeleting(true);
+      await Promise.all(selectedList.map((id) => deleteEntry(id)));
+      setSelectedIds({});
+      await Promise.all([fetchDashboard(), fetchReport()]);
+      setBulkDeleting(false);
+    }
+    setConfirmState({ visible: false, mode: "single" });
   };
 
   const handleExportPdf = () => {
@@ -111,17 +146,49 @@ export default function HistoryScreen() {
     });
   }, [entries, sort]);
 
+  const onManualRefresh = async () => {
+    setRefreshing(true);
+    await load();
+    setRefreshing(false);
+  };
+
   return (
     <ScrollView
       style={[styles.root, { backgroundColor: colors.background }]}
       contentContainerStyle={styles.scroll}
-      refreshControl={<RefreshControl refreshing={isLoading} onRefresh={load} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onManualRefresh} />}
     >
       <View style={styles.toolbar}>
         <Text style={[styles.count, { color: colors.textSecondary }]}>
           {sortedEntries.length} records
         </Text>
         <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+          {sortedEntries.length > 0 && (
+            <>
+              <Pressable
+                onPress={toggleSelectPage}
+                style={[
+                  styles.sortBtn,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <Text style={{ color: colors.text, fontSize: 12, fontWeight: "600" }}>
+                  Select Page
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={toggleSelectAll}
+                style={[
+                  styles.sortBtn,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <Text style={{ color: colors.text, fontSize: 12, fontWeight: "600" }}>
+                  Select All
+                </Text>
+              </Pressable>
+            </>
+          )}
           {selectedList.length > 0 && (
             <Pressable
               onPress={handleBulkDelete}
@@ -245,6 +312,11 @@ export default function HistoryScreen() {
                     {item.mileage} {item.mileage_unit} ({item.mileage_status})
                   </Text>
                 ) : null}
+                {item.updated_at && item.updated_at !== item.created_at ? (
+                  <Text style={{ color: colors.textSecondary, fontSize: 11, marginTop: 3 }}>
+                    Edited: {new Date(item.updated_at).toLocaleString()}
+                  </Text>
+                ) : null}
               </View>
               <View style={{ alignItems: "flex-end", gap: 8 }}>
                 <Text style={[styles.amount, { color: colors.text }]}>
@@ -295,6 +367,18 @@ export default function HistoryScreen() {
           </Text>
         </Pressable>
       )}
+      <ConfirmModal
+        visible={confirmState.visible}
+        title={confirmState.mode === "bulk" ? "Delete selected" : "Delete entry"}
+        message={
+          confirmState.mode === "bulk"
+            ? `Are you sure you want to delete ${selectedList.length} selected records?`
+            : "Are you sure you want to remove this refuelling record?"
+        }
+        loading={bulkDeleting || deletingId !== null}
+        onConfirm={handleConfirmModal}
+        onCancel={() => setConfirmState({ visible: false, mode: "single" })}
+      />
     </ScrollView>
   );
 }

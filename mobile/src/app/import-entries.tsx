@@ -24,7 +24,7 @@ const SAMPLE_TEXT = `26.12.2026 - Rs. 200 - 12800.6 (1.85 L) - red starting
 export default function ImportEntriesScreen() {
   const { colors } = useTheme();
   const { vehicles, fetchVehicles } = useVehicleStore();
-  const { createEntry, fetchDashboard, fetchEntries } = useFuelStore();
+  const { entries, createEntry, fetchDashboard, fetchEntries, fetchReport } = useFuelStore();
 
   const [vehicleId, setVehicleId] = useState("");
   const [rawText, setRawText] = useState("");
@@ -63,34 +63,65 @@ export default function ImportEntriesScreen() {
 
     setImporting(true);
     let successCount = 0;
+    let skippedCount = 0;
 
     // Sort oldest -> newest when inserting so mileage calculations stay chronological
     const chronological = [...parsed].sort(
       (a, b) => new Date(a.refuel_date).getTime() - new Date(b.refuel_date).getTime()
     );
 
-    for (const item of chronological) {
-      const res = await createEntry({
-        vehicle_id: vehicleId,
-        refuel_date: item.refuel_date,
-        odometer_km: item.odometer_km,
-        fuel_quantity: item.fuel_quantity,
-        total_amount: item.total_amount,
-        price_per_litre: item.price_per_litre,
-        is_full_tank: true,
-        notes: item.notes,
-        ocr_used: false,
-      });
-      if (res.ok) successCount += 1;
+    const existingKeys = new Set(
+      entries
+        .filter((e) => e.vehicle_id === vehicleId)
+        .map((e) => {
+          const d = new Date(e.refuel_date).toISOString().slice(0, 10);
+          return `${d}|${e.odometer_km}|${e.fuel_quantity}|${e.total_amount}`;
+        })
+    );
+
+    const toInsert = chronological.filter((item) => {
+      const d = new Date(item.refuel_date).toISOString().slice(0, 10);
+      const key = `${d}|${item.odometer_km}|${item.fuel_quantity}|${item.total_amount}`;
+      if (existingKeys.has(key)) {
+        skippedCount += 1;
+        return false;
+      }
+      existingKeys.add(key);
+      return true;
+    });
+
+    const CHUNK_SIZE = 5;
+    for (let i = 0; i < toInsert.length; i += CHUNK_SIZE) {
+      const chunk = toInsert.slice(i, i + CHUNK_SIZE);
+      const results = await Promise.all(
+        chunk.map((item) =>
+          createEntry({
+            vehicle_id: vehicleId,
+            refuel_date: item.refuel_date,
+            odometer_km: item.odometer_km,
+            fuel_quantity: item.fuel_quantity,
+            total_amount: item.total_amount,
+            price_per_litre: item.price_per_litre,
+            is_full_tank: true,
+            notes: item.notes,
+            ocr_used: false,
+          })
+        )
+      );
+      successCount += results.filter((r) => r.ok).length;
     }
 
     await Promise.all([
-      fetchEntries({ vehicle_id: vehicleId }),
+      fetchEntries({ sort: "newest" }),
       fetchDashboard({ vehicle_id: vehicleId }),
+      fetchReport(),
     ]);
     setImporting(false);
 
-    showAlert("Import complete", `Imported ${successCount} of ${parsed.length} entries.`);
+    showAlert(
+      "Import complete",
+      `Imported ${successCount} entries${skippedCount > 0 ? `, skipped ${skippedCount} duplicates` : ""}.`
+    );
     router.back();
   };
 

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -12,7 +12,14 @@ import { exportRecordsAsPdf } from "@/utils/pdfExport";
 export default function ReportsScreen() {
   const { colors } = useTheme();
   const user = useAuthStore((s) => s.user);
-  const { report, isLoading, fetchReport } = useFuelStore();
+  const { report, fetchReport } = useFuelStore();
+  const [refreshing, setRefreshing] = useState(false);
+
+  const onManualRefresh = async () => {
+    setRefreshing(true);
+    await fetchReport();
+    setRefreshing(false);
+  };
   const currencySymbol = user?.currency === "USD" ? "$" : "₹";
 
   useEffect(() => {
@@ -29,7 +36,7 @@ export default function ReportsScreen() {
     <ScrollView
       style={[styles.root, { backgroundColor: colors.background }]}
       contentContainerStyle={styles.scroll}
-      refreshControl={<RefreshControl refreshing={isLoading} onRefresh={() => fetchReport()} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onManualRefresh} />}
     >
       <Text style={[styles.pageTitle, { color: colors.text }]}>Reports</Text>
       <Text style={[styles.pageSub, { color: colors.textSecondary }]}>
