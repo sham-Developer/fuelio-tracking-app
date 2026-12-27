@@ -37,7 +37,8 @@
           "cameraPermission": "Allow Fuelio to access your camera to scan odometer readings."
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true

@@ -84,6 +84,10 @@ export interface DashboardData {
   average_mileage: number | null;
   entry_count: number;
   current_month_expense: number;
+  current_month_fuel?: number;
+  current_month_distance_km?: number;
+  current_month_avg_mileage?: number | null;
+  current_month_entry_count?: number;
   monthly_trend: MonthlyTrendPoint[];
   recent_entries: FuelEntry[];
 }

@@ -14,6 +14,7 @@ import {
 } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFuelStore } from "@/store/fuelStore";
 import { useVehicleStore } from "@/store/vehicleStore";
 import { useTheme } from "@/theme";
@@ -68,6 +69,7 @@ function parseDisplayDate(label: string, fallback: Date): string {
 
 export default function AddEntryScreen() {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{
     scannedOdometer?: string;
     ocrUsed?: string;
@@ -262,6 +264,7 @@ export default function AddEntryScreen() {
           styles.sheet,
           {
             backgroundColor: colors.surface,
+            paddingBottom: Math.max(insets.bottom, 24) + 12,
             transform: [{ translateY: slideY }],
           },
         ]}

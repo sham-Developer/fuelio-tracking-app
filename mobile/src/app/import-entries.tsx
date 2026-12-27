@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFuelStore } from "@/store/fuelStore";
 import { useVehicleStore } from "@/store/vehicleStore";
 import { useTheme } from "@/theme";
@@ -24,6 +25,7 @@ const SAMPLE_TEXT = `26.12.2026 - Rs. 200 - 12800.6 (1.85 L) - red starting
 
 export default function ImportEntriesScreen() {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const { vehicles, fetchVehicles } = useVehicleStore();
   const { entries, createEntry, fetchDashboard, fetchEntries, fetchReport } = useFuelStore();
 
@@ -114,9 +116,35 @@ export default function ImportEntriesScreen() {
   return (
     <ScrollView
       style={[styles.root, { backgroundColor: colors.background }]}
-      contentContainerStyle={styles.scroll}
+      contentContainerStyle={[
+        styles.scroll,
+        { paddingTop: Math.max(insets.top, 16) + 12 },
+      ]}
       keyboardShouldPersistTaps="handled"
     >
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 14 }}>
+        <Pressable
+          onPress={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)/history"))}
+          hitSlop={8}
+          style={{
+            width: 36,
+            height: 36,
+            borderRadius: 10,
+            backgroundColor: colors.surface,
+            borderWidth: 1,
+            borderColor: colors.border,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+          accessibilityLabel="Go back"
+        >
+          <Ionicons name="arrow-back" size={20} color={colors.text} />
+        </Pressable>
+        <Text style={{ fontSize: 18, fontWeight: "800", color: colors.text }}>
+          Import Fuel Logs
+        </Text>
+      </View>
+
       <FadeInView delay={0}>
         <Text style={[styles.label, { color: colors.text }]}>Vehicle</Text>
         <ScrollView
@@ -189,7 +217,7 @@ export default function ImportEntriesScreen() {
             Parsed Preview ({parsed.length})
           </Text>
           <ScrollView
-            style={{ maxHeight: 220, marginBottom: 12 }}
+            style={{ maxHeight: 320, marginBottom: 12 }}
             nestedScrollEnabled
             showsVerticalScrollIndicator
           >

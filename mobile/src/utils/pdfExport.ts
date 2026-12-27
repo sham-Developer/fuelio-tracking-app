@@ -1,14 +1,12 @@
 import { Alert, Platform } from "react-native";
+import * as Print from "expo-print";
+import * as Sharing from "expo-sharing";
 
-export interface PdfColumn {
-  label: string;
-}
-
-export function exportRecordsAsPdf(
+export async function exportRecordsAsPdf(
   title: string,
   headers: string[],
   rows: (string | number)[][]
-): void {
+): Promise<void> {
   const tableRows = rows
     .map(
       (row) =>
@@ -62,8 +60,18 @@ export function exportRecordsAsPdf(
     return;
   }
 
-  Alert.alert(
-    "PDF Export",
-    "PDF print export is ready on Web. On mobile, use your browser or share sheet."
-  );
+  try {
+    const { uri } = await Print.printToFileAsync({ html });
+    if (await Sharing.isAvailableAsync()) {
+      await Sharing.shareAsync(uri, {
+        mimeType: "application/pdf",
+        dialogTitle: title,
+        UTI: "com.adobe.pdf",
+      });
+    } else {
+      Alert.alert("PDF Saved", `Saved PDF to: ${uri}`);
+    }
+  } catch {
+    Alert.alert("PDF Export Failed", "Could not generate PDF on this device.");
+  }
 }

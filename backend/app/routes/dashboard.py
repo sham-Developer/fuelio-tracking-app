@@ -39,7 +39,11 @@ def get_dashboard(
     total_expenses = round(sum(float(e["total_amount"]) for e in entries), 2)
     total_fuel = round(sum(float(e["fuel_quantity"]) for e in entries), 2)
     distance_travelled = round(
-        sum(float(e["distance_travelled_km"]) for e in entries if e.get("distance_travelled_km")),
+        sum(
+            float(e.get("distance_travelled_km") or e.get("distance_km") or 0)
+            for e in entries
+            if e.get("distance_travelled_km") or e.get("distance_km")
+        ),
         2,
     )
 
@@ -52,19 +56,40 @@ def get_dashboard(
     pool = verified_mileages if verified_mileages else all_mileages
     avg_mileage = round(sum(pool) / len(pool), 2) if pool else None
 
+    current_month_entries = [
+        e
+        for e in entries
+        if isinstance(e.get("refuel_date"), datetime)
+        and (
+            e["refuel_date"]
+            if e["refuel_date"].tzinfo is not None
+            else e["refuel_date"].replace(tzinfo=timezone.utc)
+        )
+        >= month_start
+    ]
     current_month_expense = round(
+        sum(float(e["total_amount"]) for e in current_month_entries),
+        2,
+    )
+    current_month_fuel = round(
+        sum(float(e["fuel_quantity"]) for e in current_month_entries),
+        2,
+    )
+    current_month_distance = round(
         sum(
-            float(e["total_amount"])
-            for e in entries
-            if isinstance(e.get("refuel_date"), datetime)
-            and (
-                e["refuel_date"]
-                if e["refuel_date"].tzinfo is not None
-                else e["refuel_date"].replace(tzinfo=timezone.utc)
-            )
-            >= month_start
+            float(e.get("distance_travelled_km") or e.get("distance_km") or 0)
+            for e in current_month_entries
+            if e.get("distance_travelled_km") or e.get("distance_km")
         ),
         2,
+    )
+    cm_mileages = [
+        float(e["mileage"])
+        for e in current_month_entries
+        if e.get("mileage") and float(e["mileage"]) > 0
+    ]
+    current_month_avg_mileage = (
+        round(sum(cm_mileages) / len(cm_mileages), 2) if cm_mileages else None
     )
 
     vehicle_map = {
@@ -115,6 +140,10 @@ def get_dashboard(
         "average_mileage": avg_mileage,
         "entry_count": len(entries),
         "current_month_expense": current_month_expense,
+        "current_month_fuel": current_month_fuel,
+        "current_month_distance_km": current_month_distance,
+        "current_month_avg_mileage": current_month_avg_mileage,
+        "current_month_entry_count": len(current_month_entries),
         "monthly_trend": monthly_trend,
         "recent_entries": recent_entries,
     }

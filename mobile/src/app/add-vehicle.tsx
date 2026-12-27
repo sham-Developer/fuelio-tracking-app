@@ -14,6 +14,7 @@ import {
 } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useVehicleStore } from "@/store/vehicleStore";
 import { vehiclesApi } from "@/services/api";
 import { useTheme } from "@/theme";
@@ -24,6 +25,7 @@ const FUEL_TYPES: FuelType[] = ["Petrol", "Diesel", "CNG", "Electric"];
 
 export default function AddVehicleScreen() {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const { editId } = useLocalSearchParams<{ editId?: string }>();
   const { vehicles, addVehicle, fetchVehicles, isLoading } = useVehicleStore();
 
@@ -122,6 +124,7 @@ export default function AddVehicleScreen() {
           styles.sheet,
           {
             backgroundColor: colors.surface,
+            paddingBottom: Math.max(insets.bottom, 24) + 12,
             transform: [{ translateY: slideY }],
           },
         ]}

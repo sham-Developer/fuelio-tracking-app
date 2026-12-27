@@ -137,36 +137,44 @@ export default function HomeScreen() {
           </ScrollView>
         ) : null}
 
-        <View style={styles.grid}>
-          <RevealView animation="slide-right" delay={40} style={{ flex: 1, minWidth: "46%" }}>
-            <StatCard
-              icon="wallet-outline"
-              label="Spent this month"
-              value={`${currencySymbol}${(dashboard?.current_month_expense ?? 0).toFixed(0)}`}
-            />
-          </RevealView>
-          <RevealView animation="slide-left" delay={80} style={{ flex: 1, minWidth: "46%" }}>
-            <StatCard
-              icon="water-outline"
-              label="Fuel purchased"
-              value={`${(dashboard?.total_fuel ?? 0).toFixed(1)} L`}
-            />
-          </RevealView>
-          <RevealView animation="slide-right" delay={120} style={{ flex: 1, minWidth: "46%" }}>
-            <StatCard
-              icon="speedometer-outline"
-              label="Avg mileage"
-              value={dashboard?.average_mileage ? `${dashboard.average_mileage} km/L` : "—"}
-            />
-          </RevealView>
-          <RevealView animation="slide-left" delay={160} style={{ flex: 1, minWidth: "46%" }}>
-            <StatCard
-              icon="navigate-outline"
-              label="Distance"
-              value={`${(dashboard?.distance_travelled_km ?? 0).toFixed(0)} km`}
-              subtitle={`${dashboard?.entry_count ?? 0} entries`}
-            />
-          </RevealView>
+        <View style={{ marginBottom: 4 }}>
+          <View style={styles.gridRow}>
+            <RevealView animation="slide-right" delay={40} style={{ flex: 1 }}>
+              <StatCard
+                icon="wallet-outline"
+                label="Spent this month"
+                value={`${currencySymbol}${(dashboard?.current_month_expense ?? 0).toFixed(0)}`}
+              />
+            </RevealView>
+            <RevealView animation="slide-left" delay={80} style={{ flex: 1 }}>
+              <StatCard
+                icon="water-outline"
+                label="Fuel this month"
+                value={`${(dashboard?.current_month_fuel ?? 0).toFixed(1)} L`}
+              />
+            </RevealView>
+          </View>
+          <View style={styles.gridRow}>
+            <RevealView animation="slide-right" delay={120} style={{ flex: 1 }}>
+              <StatCard
+                icon="speedometer-outline"
+                label="Avg mileage"
+                value={
+                  dashboard?.current_month_avg_mileage
+                    ? `${dashboard.current_month_avg_mileage} km/L`
+                    : "—"
+                }
+              />
+            </RevealView>
+            <RevealView animation="slide-left" delay={160} style={{ flex: 1 }}>
+              <StatCard
+                icon="navigate-outline"
+                label="Distance"
+                value={`${(dashboard?.current_month_distance_km ?? 0).toFixed(0)} km`}
+                subtitle={`${dashboard?.current_month_entry_count ?? 0} entries`}
+              />
+            </RevealView>
+          </View>
         </View>
 
         <RevealView delay={140}>
@@ -201,7 +209,7 @@ export default function HomeScreen() {
                   {entry.vehicle_name || "Vehicle"} · {entry.fuel_quantity} L
                 </Text>
                 <Text style={[styles.entrySub, { color: colors.textSecondary }]}>
-                  {new Date(entry.refuel_date).toLocaleDateString()} · {entry.odometer_km} km
+                  {new Date(entry.refuel_date).toLocaleDateString("en-GB")} · {entry.odometer_km} km
                   {entry.mileage ? ` · ${entry.mileage} ${entry.mileage_unit}` : ""}
                 </Text>
               </View>
@@ -238,6 +246,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 7,
     marginRight: 8,
+  },
+  gridRow: {
+    flexDirection: "row",
+    gap: 12,
+    marginBottom: 12,
   },
   grid: {
     flexDirection: "row",

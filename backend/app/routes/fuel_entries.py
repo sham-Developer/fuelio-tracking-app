@@ -227,6 +227,7 @@ def batch_create_fuel_entries(
     docs_to_insert: List[Dict[str, Any]] = []
     skipped = 0
     max_odo = float(vehicle.get("current_odometer_km") or 0.0)
+    prev_odo = max((float(d["odometer_km"]) for d in existing_docs if d.get("odometer_km")), default=0.0)
 
     for entry in payload.entries:
         key = (
@@ -247,8 +248,21 @@ def batch_create_fuel_entries(
         if (tot is None or tot <= 0) and ppl and entry.fuel_quantity > 0:
             tot = round(ppl * entry.fuel_quantity, 2)
 
-        if float(entry.odometer_km) > max_odo:
-            max_odo = float(entry.odometer_km)
+        curr_odo = float(entry.odometer_km)
+        if curr_odo > max_odo:
+            max_odo = curr_odo
+
+        mileage_val = None
+        mileage_status = "not_available"
+        distance_km = 0.0
+        if prev_odo > 0 and curr_odo > prev_odo and entry.fuel_quantity > 0:
+            distance_km = round(curr_odo - prev_odo, 2)
+            calc = round(distance_km / float(entry.fuel_quantity), 2)
+            if 5 <= calc <= 120:
+                mileage_val = calc
+                mileage_status = "verified"
+        if curr_odo > 0:
+            prev_odo = curr_odo
 
         doc: Dict[str, Any] = {
             "user_id": user_id,
@@ -256,7 +270,7 @@ def batch_create_fuel_entries(
             "vehicle_name": vehicle.get("name"),
             "client_id": entry.client_id or str(uuid4()),
             "refuel_date": entry.refuel_date,
-            "odometer_km": float(entry.odometer_km),
+            "odometer_km": curr_odo,
             "fuel_quantity": float(entry.fuel_quantity),
             "price_per_litre": float(ppl or 0.0),
             "total_amount": float(tot or 0.0),
@@ -264,9 +278,10 @@ def batch_create_fuel_entries(
             "station_name": entry.station_name,
             "notes": entry.notes,
             "ocr_used": entry.ocr_used,
-            "mileage": None,
+            "mileage": mileage_val,
+            "distance_travelled_km": distance_km,
             "mileage_unit": "km/l",
-            "mileage_status": "not_available",
+            "mileage_status": mileage_status,
             "created_at": now,
             "updated_at": now,
         }

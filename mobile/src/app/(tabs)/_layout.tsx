@@ -158,9 +158,9 @@ export default function TabsLayout() {
 const styles = StyleSheet.create({
   brandRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   logoImg: {
-    width: 32,
-    height: 32,
-    borderRadius: 9,
+    width: 40,
+    height: 40,
+    borderRadius: 11,
   },
   logoBox: {
     width: 34,
