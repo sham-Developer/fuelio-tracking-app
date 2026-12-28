@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 from pymongo.errors import DuplicateKeyError
 
@@ -40,7 +40,12 @@ def _compute_amounts(
     return round(float(total_amount), 2), round(float(price_per_litre), 2)
 
 
-def _create_single_entry(db, user_id, payload: FuelEntryCreate) -> Dict[str, Any]:
+def _create_single_entry(
+    db,
+    user_id,
+    payload: FuelEntryCreate,
+    background_tasks: Optional[BackgroundTasks] = None,
+) -> Dict[str, Any]:
     vehicle_oid = to_object_id(payload.vehicle_id, "vehicle_id")
     vehicle = db.vehicles.find_one({"_id": vehicle_oid, "user_id": user_id})
     if not vehicle:
@@ -88,6 +93,13 @@ def _create_single_entry(db, user_id, payload: FuelEntryCreate) -> Dict[str, Any
         if existing:
             return serialize_fuel_entry(existing, vehicle["name"])
         raise
+
+    if background_tasks is not None:
+        doc["_id"] = result.inserted_id
+        background_tasks.add_task(
+            recalculate_vehicle_entries, db, user_id, vehicle_oid, vehicle["fuel_type"]
+        )
+        return serialize_fuel_entry(doc, vehicle["name"])
 
     recalculate_vehicle_entries(db, user_id, vehicle_oid, vehicle["fuel_type"])
     saved = db.fuel_entries.find_one({"_id": result.inserted_id})
@@ -149,10 +161,11 @@ def list_fuel_entries(
 @router.post("", response_model=FuelEntryResponse, status_code=status.HTTP_201_CREATED)
 def create_fuel_entry(
     payload: FuelEntryCreate,
+    background_tasks: BackgroundTasks,
     current_user: Dict[str, Any] = Depends(get_current_user),
 ):
     db = get_database()
-    return _create_single_entry(db, current_user["_id"], payload)
+    return _create_single_entry(db, current_user["_id"], payload, background_tasks)
 
 
 @router.post("/sync", response_model=SyncFuelEntriesResponse)
@@ -385,6 +398,7 @@ def update_fuel_entry(
 @router.delete("/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_fuel_entry(
     entry_id: str,
+    background_tasks: BackgroundTasks,
     current_user: Dict[str, Any] = Depends(get_current_user),
 ):
     db = get_database()
@@ -399,5 +413,7 @@ def delete_fuel_entry(
 
     vehicle = db.vehicles.find_one({"_id": vehicle_id, "user_id": user_id})
     if vehicle:
-        recalculate_vehicle_entries(db, user_id, vehicle_id, vehicle["fuel_type"])
+        background_tasks.add_task(
+            recalculate_vehicle_entries, db, user_id, vehicle_id, vehicle["fuel_type"]
+        )
 

@@ -254,19 +254,40 @@ export default function VehiclesScreen() {
           <Text style={{ color: "#FFFFFF", fontSize: 13, fontWeight: "600" }}>
             Deleting "{pendingDelete.name}" in {pendingDelete.secondsLeft}s...
           </Text>
-          <Pressable
-            onPress={cancelPendingDelete}
-            style={{
-              backgroundColor: "#FFFFFF",
-              borderRadius: 8,
-              paddingHorizontal: 12,
-              paddingVertical: 6,
-            }}
-          >
-            <Text style={{ color: "#133A31", fontSize: 13, fontWeight: "700" }}>
-              Cancel
-            </Text>
-          </Pressable>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <Pressable
+              onPress={cancelPendingDelete}
+              style={{
+                backgroundColor: "#FFFFFF",
+                borderRadius: 8,
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+              }}
+            >
+              <Text style={{ color: "#133A31", fontSize: 12, fontWeight: "700" }}>
+                Cancel
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                const id = pendingDelete.id;
+                clearDeleteTimer();
+                setPendingDelete(null);
+                setDeleting(true);
+                deleteVehicle(id).finally(() => setDeleting(false));
+              }}
+              style={{
+                backgroundColor: "#DC2626",
+                borderRadius: 8,
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+              }}
+            >
+              <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "700" }}>
+                Delete now
+              </Text>
+            </Pressable>
+          </View>
         </View>
       )}
     </View>

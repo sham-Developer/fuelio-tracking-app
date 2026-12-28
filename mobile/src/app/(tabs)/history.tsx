@@ -481,19 +481,39 @@ export default function HistoryScreen() {
             {pendingDelete.ids.length === 1 ? "record" : "records"} in{" "}
             {pendingDelete.secondsLeft}s...
           </Text>
-          <Pressable
-            onPress={cancelPendingDelete}
-            style={{
-              backgroundColor: "#FFFFFF",
-              borderRadius: 8,
-              paddingHorizontal: 12,
-              paddingVertical: 6,
-            }}
-          >
-            <Text style={{ color: "#133A31", fontSize: 13, fontWeight: "700" }}>
-              Cancel
-            </Text>
-          </Pressable>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <Pressable
+              onPress={cancelPendingDelete}
+              style={{
+                backgroundColor: "#FFFFFF",
+                borderRadius: 8,
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+              }}
+            >
+              <Text style={{ color: "#133A31", fontSize: 12, fontWeight: "700" }}>
+                Cancel
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                const ids = pendingDelete.ids;
+                clearDeleteTimer();
+                setPendingDelete(null);
+                executePendingDelete(ids);
+              }}
+              style={{
+                backgroundColor: "#DC2626",
+                borderRadius: 8,
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+              }}
+            >
+              <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "700" }}>
+                Delete now
+              </Text>
+            </Pressable>
+          </View>
         </View>
       )}
     </View>

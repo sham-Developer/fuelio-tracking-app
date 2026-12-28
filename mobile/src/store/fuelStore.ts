@@ -85,12 +85,45 @@ export const useFuelStore = create<FuelState>((set, get) => ({
     const clientId = payload.client_id || generateClientId();
     const enrichedPayload: FuelEntryCreatePayload = { ...payload, client_id: clientId };
 
+    const optimisticEntry: FuelEntry = {
+      id: clientId,
+      user_id: "",
+      vehicle_id: payload.vehicle_id,
+      client_id: clientId,
+      refuel_date: payload.refuel_date,
+      odometer_km: payload.odometer_km,
+      fuel_quantity: payload.fuel_quantity,
+      total_amount: payload.total_amount ?? 0,
+      price_per_litre:
+        payload.price_per_litre ??
+        (payload.total_amount && payload.fuel_quantity > 0
+          ? Number((payload.total_amount / payload.fuel_quantity).toFixed(2))
+          : 0),
+      is_full_tank: payload.is_full_tank ?? true,
+      station_name: payload.station_name,
+      notes: payload.notes,
+      ocr_used: payload.ocr_used ?? false,
+      mileage: null,
+      mileage_unit: "km/l",
+      mileage_status: "not_available",
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+
+    const prev = get().entries;
+    const prevTotal = get().totalEntries;
+    set({ entries: [optimisticEntry, ...prev], totalEntries: prevTotal + 1 });
+
     try {
-      await fuelApi.create(enrichedPayload);
+      const saved = await fuelApi.create(enrichedPayload);
+      set({
+        entries: get().entries.map((e) => (e.id === clientId ? saved : e)),
+      });
       return { ok: true, savedOffline: false };
     } catch (err: any) {
       // Save locally in SQLite if network is unavailable
       if (!err?.response) {
+        set({ entries: prev, totalEntries: prevTotal });
         const localEntry: LocalPendingEntry = {
           ...enrichedPayload,
           client_id: clientId,
@@ -101,17 +134,27 @@ export const useFuelStore = create<FuelState>((set, get) => ({
         await get().fetchPending();
         return { ok: true, savedOffline: true };
       }
-      set({ error: err?.response?.data?.detail || "Failed to save fuel entry." });
+      set({
+        entries: prev,
+        totalEntries: prevTotal,
+        error: err?.response?.data?.detail || "Failed to save fuel entry.",
+      });
       return { ok: false, savedOffline: false };
     }
   },
 
   deleteEntry: async (id) => {
+    const prev = get().entries;
+    const prevTotal = get().totalEntries;
+    set({
+      entries: prev.filter((e) => e.id !== id),
+      totalEntries: Math.max(0, prevTotal - 1),
+    });
     try {
       await fuelApi.remove(id);
-      await get().fetchEntries();
       return true;
     } catch {
+      set({ entries: prev, totalEntries: prevTotal });
       return false;
     }
   },
