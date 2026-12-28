@@ -89,6 +89,7 @@ export default function AddEntryScreen() {
   const [notes, setNotes] = useState("");
   const [ocrUsed, setOcrUsed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
   const slideY = useRef(new Animated.Value(600)).current;
 
   useEffect(() => {
@@ -237,17 +238,21 @@ export default function AddEntryScreen() {
 
     if (result.ok) {
       if (result.savedOffline) {
-        showAlert(
-          "Saved Offline",
-          "No internet connection. Your entry is queued and will sync automatically."
-        );
+        setToastMsg("Saved offline — queued to sync");
+        setTimeout(() => {
+          router.back();
+        }, 1200);
       } else {
-        await Promise.all([
+        setToastMsg("Fuel entry saved!");
+        // Refresh in background so the drawer closes immediately
+        Promise.all([
           fetchEntries({ sort: "newest" }),
           fetchDashboard({ vehicle_id: vehicleId }),
         ]);
+        setTimeout(() => {
+          router.back();
+        }, 700);
       }
-      router.back();
     } else {
       showAlert("Error", "Could not save fuel entry.");
     }
@@ -489,7 +494,7 @@ export default function AddEntryScreen() {
             />
             <Pressable
               onPress={() => router.push("/scan-odometer")}
-              style={styles.cameraBtn}
+              style={[styles.cameraBtn, { backgroundColor: colors.iconBg }]}
             >
               <Ionicons name="camera-outline" size={18} color={colors.primary} />
               <Text style={[styles.cameraBtnText, { color: colors.text }]}>
@@ -576,6 +581,31 @@ export default function AddEntryScreen() {
           </View>
         </ScrollView>
       </Animated.View>
+      {toastMsg && (
+        <View
+          style={{
+            position: "absolute",
+            top: Math.max(insets.top, 20) + 16,
+            left: 24,
+            right: 24,
+            backgroundColor: "#133A31",
+            borderRadius: 14,
+            paddingHorizontal: 16,
+            paddingVertical: 12,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 8,
+            zIndex: 100,
+            elevation: 8,
+          }}
+        >
+          <Ionicons name="checkmark-circle" size={18} color="#4ADE80" />
+          <Text style={{ color: "#FFFFFF", fontSize: 14, fontWeight: "700" }}>
+            {toastMsg}
+          </Text>
+        </View>
+      )}
     </KeyboardAvoidingView>
   );
 }

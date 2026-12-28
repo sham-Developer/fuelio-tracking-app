@@ -24,6 +24,7 @@ interface FuelState {
   fetchReport: (params?: { year?: number; vehicle_id?: string }) => Promise<void>;
   createEntry: (payload: FuelEntryCreatePayload) => Promise<{ savedOffline: boolean; ok: boolean }>;
   deleteEntry: (id: string) => Promise<boolean>;
+  removePendingEntry: (clientId: string) => Promise<void>;
   syncPendingEntries: () => Promise<number>;
 }
 
@@ -115,6 +116,11 @@ export const useFuelStore = create<FuelState>((set, get) => ({
     }
   },
 
+  removePendingEntry: async (clientId) => {
+    await deletePendingEntry(clientId);
+    await get().fetchPending();
+  },
+
   syncPendingEntries: async () => {
     const pending = await getPendingEntries();
     if (pending.length === 0) return 0;
@@ -138,9 +144,13 @@ export const useFuelStore = create<FuelState>((set, get) => ({
         }))
       );
 
-      for (const item of res.synced) {
-        if (item.client_id) {
-          await deletePendingEntry(item.client_id);
+      const errorClientIds = new Set(
+        res.errors.map((errMsg) => errMsg.split(":")[0]?.trim()).filter(Boolean)
+      );
+
+      for (const p of pending) {
+        if (!errorClientIds.has(p.client_id)) {
+          await deletePendingEntry(p.client_id);
           syncedCount += 1;
         }
       }
@@ -151,6 +161,7 @@ export const useFuelStore = create<FuelState>((set, get) => ({
         }
       }
       await get().fetchPending();
+      await get().fetchEntries();
     } finally {
       set({ isSyncing: false });
     }

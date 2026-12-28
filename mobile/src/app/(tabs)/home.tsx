@@ -21,10 +21,19 @@ import { useTheme } from "@/theme";
 export default function HomeScreen() {
   const { colors } = useTheme();
   const user = useAuthStore((s) => s.user);
-  const { dashboard, pendingEntries, isLoading, isSyncing, fetchDashboard, fetchPending, syncPendingEntries } =
-    useFuelStore();
+  const {
+    dashboard,
+    pendingEntries,
+    isLoading,
+    isSyncing,
+    fetchDashboard,
+    fetchPending,
+    syncPendingEntries,
+    removePendingEntry,
+  } = useFuelStore();
   const { vehicles, selectedVehicleId, fetchVehicles, selectVehicle } = useVehicleStore();
   const [refreshing, setRefreshing] = useState(false);
+  const [showPendingList, setShowPendingList] = useState(false);
 
   const onManualRefresh = async () => {
     setRefreshing(true);
@@ -69,21 +78,73 @@ export default function HomeScreen() {
         <Text style={[styles.heading, { color: colors.text }]}>Fuel Overview</Text>
 
         {pendingEntries.length > 0 ? (
-          <Pressable
-            onPress={handleSync}
-            style={[
-              styles.syncBanner,
-              { backgroundColor: colors.surface, borderColor: colors.warning },
-            ]}
+          <View
+            style={{
+              backgroundColor: colors.surface,
+              borderColor: colors.warning,
+              borderWidth: 1,
+              borderRadius: 12,
+              marginBottom: 14,
+              overflow: "hidden",
+            }}
           >
-            <Ionicons name="cloud-upload-outline" size={18} color={colors.warning} />
-            <Text style={{ color: colors.text, flex: 1, fontSize: 13 }}>
-              {pendingEntries.length} offline entr{pendingEntries.length === 1 ? "y" : "ies"} waiting to sync
-            </Text>
-            <Text style={{ color: colors.primary, fontWeight: "700", fontSize: 13 }}>
-              {isSyncing ? "Syncing..." : "Sync now"}
-            </Text>
-          </Pressable>
+            <View
+              style={[
+                styles.syncBanner,
+                { borderWidth: 0, marginBottom: 0 },
+              ]}
+            >
+              <Ionicons name="cloud-upload-outline" size={18} color={colors.warning} />
+              <Text style={{ color: colors.text, flex: 1, fontSize: 13 }}>
+                {pendingEntries.length} offline entr{pendingEntries.length === 1 ? "y" : "ies"} waiting to sync
+              </Text>
+              <Pressable
+                onPress={() => setShowPendingList((v) => !v)}
+                hitSlop={6}
+                style={{ marginRight: 10 }}
+              >
+                <Text style={{ color: colors.textSecondary, fontWeight: "600", fontSize: 12 }}>
+                  {showPendingList ? "Hide" : "View"}
+                </Text>
+              </Pressable>
+              <Pressable onPress={handleSync} hitSlop={6}>
+                <Text style={{ color: colors.primary, fontWeight: "700", fontSize: 13 }}>
+                  {isSyncing ? "Syncing..." : "Sync now"}
+                </Text>
+              </Pressable>
+            </View>
+            {showPendingList && (
+              <View style={{ borderTopWidth: 1, borderTopColor: colors.border, padding: 10, gap: 8 }}>
+                {pendingEntries.map((p) => (
+                  <View
+                    key={p.client_id}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                    }}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: colors.text, fontSize: 12, fontWeight: "700" }}>
+                        {new Date(p.refuel_date).toLocaleDateString("en-GB")} · {p.fuel_quantity} L
+                      </Text>
+                      <Text style={{ color: colors.textSecondary, fontSize: 11 }}>
+                        {p.odometer_km} km · {currencySymbol}
+                        {(p.total_amount ?? 0).toFixed(0)} ({p.sync_status})
+                      </Text>
+                    </View>
+                    <Pressable
+                      onPress={() => removePendingEntry(p.client_id)}
+                      hitSlop={8}
+                      style={{ padding: 4 }}
+                    >
+                      <Ionicons name="trash-outline" size={16} color={colors.danger} />
+                    </Pressable>
+                  </View>
+                ))}
+              </View>
+            )}
+          </View>
         ) : null}
 
         {vehicles.length > 0 ? (
